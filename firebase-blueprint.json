@@ -1,0 +1,383 @@
+{
+  "entities": {
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Publicly discoverable messaging profile without raw PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "about": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "online": { "type": "boolean" },
+        "discoverable": { "type": "boolean" },
+        "privacyLastSeen": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyPhoto": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyAbout": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "emailHash": { "type": "string" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "username",
+        "displayName",
+        "about",
+        "online",
+        "discoverable",
+        "privacyLastSeen",
+        "privacyPhoto",
+        "privacyAbout",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Owner-only private settings, PII, and TURN/FCM configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "readReceiptsEnabled": { "type": "boolean" },
+        "appLockEnabled": { "type": "boolean" },
+        "twoStepPinHash": { "type": "string" },
+        "themeMode": { "type": "string", "enum": ["system", "light", "dark"] },
+        "wallpaperId": { "type": "string" },
+        "notificationSound": { "type": "string" },
+        "autoDownloadMedia": { "type": "string", "enum": ["wifi", "always", "never"] },
+        "turnServerUrl": { "type": "string" },
+        "turnUsername": { "type": "string" },
+        "turnCredential": { "type": "string" },
+        "fcmToken": { "type": "string" },
+        "languageCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "email",
+        "readReceiptsEnabled",
+        "appLockEnabled",
+        "themeMode",
+        "wallpaperId",
+        "notificationSound",
+        "autoDownloadMedia",
+        "languageCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContactEntry": {
+      "title": "ContactEntry",
+      "description": "Saved contact inside a user's personal address book.",
+      "type": "object",
+      "properties": {
+        "contactUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "username": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "mutedStatus": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contactUid", "displayName", "username", "favorite", "mutedStatus", "createdAt", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Blocked user entry scoped to the blocking user.",
+      "type": "object",
+      "properties": {
+        "blockedUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockedUid", "displayName", "createdAt"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "1-to-1 direct conversation or group chat metadata.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["direct", "group"] },
+        "participantUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "communityId": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "inviteEnabled": { "type": "boolean" },
+        "announcementsOnly": { "type": "boolean" },
+        "disappearingSeconds": { "type": "integer" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageSenderId": { "type": "string" },
+        "lastMessageType": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadCounts": { "type": "object" },
+        "pinnedByUids": { "type": "array" },
+        "archivedByUids": { "type": "array" },
+        "mutedByUids": { "type": "array" },
+        "typingUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "type",
+        "participantUids",
+        "adminUids",
+        "title",
+        "inviteEnabled",
+        "announcementsOnly",
+        "disappearingSeconds",
+        "unreadCounts",
+        "pinnedByUids",
+        "archivedByUids",
+        "mutedByUids",
+        "typingUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Message inside a chat with denormalized participantUids.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["text", "image", "video", "audio", "voice", "document", "contact", "location", "sticker", "gif", "system"]
+        },
+        "text": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "mediaName": { "type": "string" },
+        "mediaMime": { "type": "string" },
+        "mediaSizeBytes": { "type": "integer" },
+        "mediaDurationMs": { "type": "integer" },
+        "locationLat": { "type": "number" },
+        "locationLng": { "type": "number" },
+        "locationLabel": { "type": "string" },
+        "contactName": { "type": "string" },
+        "contactUid": { "type": "string" },
+        "replyToId": { "type": "string" },
+        "replyToText": { "type": "string" },
+        "replyToSender": { "type": "string" },
+        "forwarded": { "type": "boolean" },
+        "edited": { "type": "boolean" },
+        "deletedForEveryone": { "type": "boolean" },
+        "deletedForUids": { "type": "array" },
+        "starredByUids": { "type": "array" },
+        "readByUids": { "type": "array" },
+        "deliveredToUids": { "type": "array" },
+        "reactions": { "type": "object" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "chatId",
+        "participantUids",
+        "senderId",
+        "senderName",
+        "type",
+        "text",
+        "forwarded",
+        "edited",
+        "deletedForEveryone",
+        "deletedForUids",
+        "starredByUids",
+        "readByUids",
+        "deliveredToUids",
+        "reactions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Community organizing related group chats and announcements.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "adminUids": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "announcementChatId": { "type": "string" },
+        "linkedGroupIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "creatorId", "adminUids", "memberUids", "linkedGroupIds", "createdAt", "updatedAt"]
+    },
+    "StatusUpdate": {
+      "title": "StatusUpdate",
+      "description": "24-hour status story with audience allowlist.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerAvatarUrl": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "image", "video"] },
+        "text": { "type": "string" },
+        "caption": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "backgroundColorHex": { "type": "string" },
+        "privacyMode": { "type": "string", "enum": ["contacts", "exclude", "include"] },
+        "allowedViewerUids": { "type": "array" },
+        "viewerCount": { "type": "integer" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ownerName",
+        "type",
+        "text",
+        "backgroundColorHex",
+        "privacyMode",
+        "allowedViewerUids",
+        "viewerCount",
+        "expiresAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StatusView": {
+      "title": "StatusView",
+      "description": "Viewer receipt for a status update.",
+      "type": "object",
+      "properties": {
+        "viewerId": { "type": "string" },
+        "viewerName": { "type": "string" },
+        "viewerAvatarUrl": { "type": "string" },
+        "statusOwnerId": { "type": "string" },
+        "viewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["viewerId", "viewerName", "statusOwnerId", "viewedAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "Voice or video WebRTC call session and history record.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "callerId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "callerAvatarUrl": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "activeParticipantUids": { "type": "array" },
+        "callType": { "type": "string", "enum": ["voice", "video"] },
+        "groupCall": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ringing", "active", "ended", "missed", "declined"] },
+        "offerSdp": { "type": "string" },
+        "answerSdp": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "callerId",
+        "callerName",
+        "participantUids",
+        "activeParticipantUids",
+        "callType",
+        "groupCall",
+        "status",
+        "durationSeconds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CallSignal": {
+      "title": "CallSignal",
+      "description": "WebRTC SDP/ICE signaling packet for an active call.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "type": { "type": "string", "enum": ["offer", "answer", "ice"] },
+        "sdpOrCandidate": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callId", "senderId", "participantUids", "type", "sdpOrCandidate", "createdAt"]
+    },
+    "UserReport": {
+      "title": "UserReport",
+      "description": "Abuse/spam report submitted by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "targetUserId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetUserId", "reason", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/publicUsers/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Discoverable public user profiles without raw PII."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner-only private user settings and PII."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/ContactEntry" },
+      "description": "User's personal contact list."
+    },
+    "/users/{userId}/blocked/{blockedId}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "User's blocked contacts list."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/Chat" },
+      "description": "Direct and group chat metadata."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Real-time chat messages."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "Communities organizing linked groups."
+    },
+    "/statuses/{statusId}": {
+      "schema": { "$ref": "#/entities/StatusUpdate" },
+      "description": "24-hour status updates."
+    },
+    "/statuses/{statusId}/views/{viewerId}": {
+      "schema": { "$ref": "#/entities/StatusView" },
+      "description": "Status view receipts."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Voice and video WebRTC call sessions."
+    },
+    "/calls/{callId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/CallSignal" },
+      "description": "WebRTC ICE/SDP signaling records."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "User safety reports."
+    }
+  }
+}

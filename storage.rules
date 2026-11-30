@@ -1,0 +1,43 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidMediaSize(maxBytes) {
+      return request.resource != null && request.resource.size <= maxBytes;
+    }
+
+    // User profile avatars: owner writes up to 5 MB; signed-in users can read
+    match /avatars/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+                      request.auth.uid == userId &&
+                      isValidMediaSize(5 * 1024 * 1024) &&
+                      request.resource.contentType.matches('image/.*');
+    }
+
+    // Chat media (photos, videos, voice messages, audio, documents) up to 25 MB
+    match /chats/{chatId}/{senderId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+                      request.auth.uid == senderId &&
+                      isValidMediaSize(25 * 1024 * 1024);
+    }
+
+    // 24-hour status media (images/videos) up to 20 MB
+    match /statuses/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+                      request.auth.uid == userId &&
+                      isValidMediaSize(20 * 1024 * 1024) &&
+                      (request.resource.contentType.matches('image/.*') ||
+                       request.resource.contentType.matches('video/.*'));
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "MS Messenger",
+  "description": "Real-time Android messaging, media sharing, status updates, communities, and WebRTC voice/video calling app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
