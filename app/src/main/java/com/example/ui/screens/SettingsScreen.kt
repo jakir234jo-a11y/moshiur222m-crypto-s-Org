@@ -840,7 +840,11 @@ fun SettingsScreen(
                         putExtra(Intent.EXTRA_SUBJECT, "MS Messenger Chat Backup")
                         putExtra(Intent.EXTRA_TEXT, exportedBackupJson)
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, "Save or Share Chat Backup"))
+                    try {
+                        context.startActivity(Intent.createChooser(shareIntent, "Save or Share Chat Backup"))
+                    } catch (_: Exception) {
+                        onNotifyToast("No app available to share backup")
+                    }
                     onClearExportedBackup()
                 }) {
                     Icon(Icons.Filled.Share, contentDescription = null)

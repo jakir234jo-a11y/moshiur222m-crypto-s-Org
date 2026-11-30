@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +37,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +59,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -60,6 +68,9 @@ import com.example.R
 import com.example.data.ChatWallpaperOption
 import com.example.ui.theme.LocalMessengerColors
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -281,6 +292,31 @@ fun EmptyStateView(
     }
 }
 
+fun resolvePlayableMediaUri(context: Context, mediaUrl: String): Uri? {
+    if (!mediaUrl.startsWith("data:")) {
+        return Uri.parse(mediaUrl)
+    }
+    return try {
+        val header = mediaUrl.substringBefore(";base64,", "")
+        val ext = when {
+            header.contains("webm", ignoreCase = true) -> "webm"
+            header.contains("3gp", ignoreCase = true) -> "3gp"
+            header.contains("mkv", ignoreCase = true) -> "mkv"
+            else -> "mp4"
+        }
+        val b64 = mediaUrl.substringAfter("base64,", "")
+        if (b64.isBlank()) return null
+        val bytes = Base64.decode(b64, Base64.DEFAULT)
+        val outFile = File(context.cacheDir, "media_preview_${mediaUrl.hashCode()}.$ext")
+        if (!outFile.exists() || outFile.length() != bytes.size.toLong()) {
+            outFile.writeBytes(bytes)
+        }
+        Uri.fromFile(outFile)
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @Composable
 fun MediaViewerDialog(
     mediaUrl: String,
@@ -289,7 +325,9 @@ fun MediaViewerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val isVideo = mimeType?.startsWith("video/") == true || mediaUrl.contains(".mp4", ignoreCase = true)
+    val isVideo = mimeType?.startsWith("video/") == true ||
+        mediaUrl.contains(".mp4", ignoreCase = true) ||
+        mediaUrl.startsWith("data:video", ignoreCase = true)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -301,27 +339,63 @@ fun MediaViewerDialog(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (isVideo) {
-                    val exoPlayer = remember(mediaUrl) {
-                        ExoPlayer.Builder(context).build().apply {
-                            setMediaItem(MediaItem.fromUri(Uri.parse(mediaUrl)))
-                            prepare()
-                            playWhenReady = true
+                    val resolvedState by produceState<Pair<Boolean, Uri?>>(
+                        initialValue = if (mediaUrl.startsWith("data:")) false to null else true to Uri.parse(mediaUrl),
+                        mediaUrl
+                    ) {
+                        val uri = if (mediaUrl.startsWith("data:")) {
+                            withContext(Dispatchers.IO) { resolvePlayableMediaUri(context, mediaUrl) }
+                        } else {
+                            Uri.parse(mediaUrl)
                         }
+                        value = true to uri
                     }
-                    DisposableEffect(exoPlayer) {
-                        onDispose { exoPlayer.release() }
-                    }
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = true
+                    var playerError by remember(mediaUrl) { mutableStateOf<String?>(null) }
+
+                    val readyUri = resolvedState.second
+                    if (!resolvedState.first) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    } else if (readyUri == null || playerError != null) {
+                        Text(
+                            text = playerError ?: "Unable to play this video clip.",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp)
+                        )
+                    } else {
+                        val exoPlayer = remember(readyUri) {
+                            ExoPlayer.Builder(context).build().apply {
+                                addListener(object : Player.Listener {
+                                    override fun onPlayerError(error: PlaybackException) {
+                                        playerError = error.localizedMessage ?: "Video playback error"
+                                    }
+                                })
+                                setMediaItem(MediaItem.fromUri(readyUri))
+                                prepare()
+                                playWhenReady = true
                             }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.Center)
-                    )
+                        }
+                        DisposableEffect(exoPlayer) {
+                            onDispose { exoPlayer.release() }
+                        }
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    player = exoPlayer
+                                    useController = true
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.Center)
+                        )
+                    }
                 } else if (mediaUrl.startsWith("data:image")) {
                     val bmp = remember(mediaUrl) {
                         try {

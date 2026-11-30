@@ -125,10 +125,32 @@ fun MainAdaptiveShell(
     val calls = (callsState as? UiState.Success)?.data.orEmpty()
 
     val blockedUids = remember(blockedUsers) { blockedUsers.map { it.blockedUid }.toSet() }
+    val nonBlockedUsers = remember(discoverableUsers, blockedUids) {
+        discoverableUsers.filter { it.userId !in blockedUids }
+    }
     val usersById = remember(discoverableUsers, currentProfile) {
         buildMap {
             discoverableUsers.forEach { put(it.userId, it) }
             currentProfile?.let { put(it.userId, it) }
+        }
+    }
+
+    val latestStateError = remember(
+        userPrivateState, discoverableState, contactsState, blockedState,
+        chatsState, communitiesState, statusesState, callsState
+    ) {
+        listOf(
+            userPrivateState, discoverableState, contactsState, blockedState,
+            chatsState, communitiesState, statusesState, callsState
+        ).firstNotNullOfOrNull { (it as? UiState.Error)?.message }
+    }
+    var lastShownStateError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(latestStateError) {
+        if (!latestStateError.isNullOrBlank() && latestStateError != lastShownStateError) {
+            lastShownStateError = latestStateError
+            snackbarHostState.showSnackbar(latestStateError)
+        } else if (latestStateError == null) {
+            lastShownStateError = null
         }
     }
 
@@ -349,7 +371,7 @@ fun MainAdaptiveShell(
                                             sendReadReceipts = userPrivate?.readReceiptsEnabled ?: true,
                                             allChats = chats,
                                             usersById = usersById,
-                                            discoverableUsers = discoverableUsers,
+                                            discoverableUsers = nonBlockedUsers,
                                             blockedUids = blockedUids,
                                             viewModel = chatDetailVm,
                                             showBackButton = false,
@@ -388,7 +410,7 @@ fun MainAdaptiveShell(
                                     sendReadReceipts = userPrivate?.readReceiptsEnabled ?: true,
                                     allChats = chats,
                                     usersById = usersById,
-                                    discoverableUsers = discoverableUsers,
+                                    discoverableUsers = nonBlockedUsers,
                                     blockedUids = blockedUids,
                                     viewModel = chatDetailVm,
                                     showBackButton = true,
@@ -460,7 +482,7 @@ fun MainAdaptiveShell(
                             currentUserId = sessionVm.currentUserId,
                             communities = communities,
                             allChats = chats,
-                            discoverableUsers = discoverableUsers,
+                            discoverableUsers = nonBlockedUsers,
                             onCreateCommunity = { name, desc, members ->
                                 sessionVm.createCommunity(name, desc, members)
                             },
@@ -486,7 +508,7 @@ fun MainAdaptiveShell(
                             currentUserId = sessionVm.currentUserId,
                             calls = calls,
                             usersById = usersById,
-                            discoverableUsers = discoverableUsers,
+                            discoverableUsers = nonBlockedUsers,
                             chats = chats,
                             onStartUserCall = { peer, isVideo ->
                                 launchWithCallPermissions(needsCamera = isVideo) {
@@ -599,7 +621,7 @@ fun MainAdaptiveShell(
 
     if (showCreateGroupDialog) {
         CreateGroupDialog(
-            discoverableUsers = discoverableUsers,
+            discoverableUsers = nonBlockedUsers,
             onDismiss = {
                 showCreateGroupDialog = false
                 createGroupCommunityId = null

@@ -97,13 +97,19 @@ class WebRtcCallManager(
                 .createInitializationOptions()
         )
         val audioModule = JavaAudioDeviceModule.builder(context.applicationContext).createAudioDeviceModule()
-        val eglContext = getOrCreateEglBase().eglBaseContext
-        factory = PeerConnectionFactory.builder()
-            .setAudioDeviceModule(audioModule)
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglContext, true, true))
-            .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglContext))
-            .createPeerConnectionFactory()
-        audioModule.release()
+        try {
+            val eglContext = getOrCreateEglBase().eglBaseContext
+            factory = PeerConnectionFactory.builder()
+                .setAudioDeviceModule(audioModule)
+                .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglContext, true, true))
+                .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglContext))
+                .createPeerConnectionFactory()
+        } finally {
+            try {
+                audioModule.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun startOutgoingCall(
@@ -145,14 +151,28 @@ class WebRtcCallManager(
             configureAudioRouting(speaker = isVideo)
             CallForegroundService.start(context, peerDisplayName, isVideo)
 
-            setupPeerConnection(
-                callSession = session,
-                currentUserId = currentUserId,
-                userPrivate = userPrivate,
-                enableVideo = isVideo
-            )
-            createAndSendOffer(session)
-            observeCallSessionAndSignals(session.id, currentUserId)
+            try {
+                setupPeerConnection(
+                    callSession = session,
+                    currentUserId = currentUserId,
+                    userPrivate = userPrivate,
+                    enableVideo = isVideo
+                )
+                createAndSendOffer(session)
+                observeCallSessionAndSignals(session.id, currentUserId)
+            } catch (t: Throwable) {
+                Log.e(tag, "Failed to initialize WebRTC outgoing call", t)
+                resetInternalState()
+                CallForegroundService.stop(context)
+                _uiState.value = ActiveCallUiState(
+                    callSession = session,
+                    peerDisplayName = peerDisplayName,
+                    peerAvatarUrl = peerAvatarUrl,
+                    isCaller = true,
+                    connectionLabel = "Call failed",
+                    errorMessage = t.localizedMessage ?: "Audio/video engine could not start on this device."
+                )
+            }
         }
     }
 
@@ -176,17 +196,31 @@ class WebRtcCallManager(
             configureAudioRouting(speaker = isVideo)
             CallForegroundService.start(context, session.callerName, isVideo)
 
-            setupPeerConnection(
-                callSession = session,
-                currentUserId = currentUserId,
-                userPrivate = userPrivate,
-                enableVideo = isVideo
-            )
-            val offerSdp = session.offerSdp
-            if (!offerSdp.isNullOrBlank()) {
-                applyRemoteOfferAndSendAnswer(session, offerSdp, currentUserId)
+            try {
+                setupPeerConnection(
+                    callSession = session,
+                    currentUserId = currentUserId,
+                    userPrivate = userPrivate,
+                    enableVideo = isVideo
+                )
+                val offerSdp = session.offerSdp
+                if (!offerSdp.isNullOrBlank()) {
+                    applyRemoteOfferAndSendAnswer(session, offerSdp, currentUserId)
+                }
+                observeCallSessionAndSignals(session.id, currentUserId)
+            } catch (t: Throwable) {
+                Log.e(tag, "Failed to initialize WebRTC incoming call", t)
+                resetInternalState()
+                CallForegroundService.stop(context)
+                _uiState.value = ActiveCallUiState(
+                    callSession = session,
+                    peerDisplayName = session.callerName,
+                    peerAvatarUrl = session.callerAvatarUrl,
+                    isCaller = false,
+                    connectionLabel = "Call failed",
+                    errorMessage = t.localizedMessage ?: "Audio/video engine could not start on this device."
+                )
             }
-            observeCallSessionAndSignals(session.id, currentUserId)
         }
     }
 
@@ -537,6 +571,14 @@ class WebRtcCallManager(
         _remoteTrackState.value = null
 
         try {
+            localVideoTrack?.setEnabled(false)
+        } catch (_: Exception) {
+        }
+        try {
+            localAudioTrack?.setEnabled(false)
+        } catch (_: Exception) {
+        }
+        try {
             videoCapturer?.stopCapture()
         } catch (_: Exception) {
         }
@@ -545,18 +587,39 @@ class WebRtcCallManager(
         } catch (_: Exception) {
         }
         videoCapturer = null
-        surfaceTextureHelper?.dispose()
+        try {
+            surfaceTextureHelper?.dispose()
+        } catch (_: Exception) {
+        }
         surfaceTextureHelper = null
-        localVideoTrack?.dispose()
+        try {
+            localVideoTrack?.dispose()
+        } catch (_: Exception) {
+        }
         localVideoTrack = null
-        videoSource?.dispose()
+        try {
+            videoSource?.dispose()
+        } catch (_: Exception) {
+        }
         videoSource = null
-        localAudioTrack?.dispose()
+        try {
+            localAudioTrack?.dispose()
+        } catch (_: Exception) {
+        }
         localAudioTrack = null
-        audioSource?.dispose()
+        try {
+            audioSource?.dispose()
+        } catch (_: Exception) {
+        }
         audioSource = null
-        peerConnection?.close()
-        peerConnection?.dispose()
+        try {
+            peerConnection?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            peerConnection?.dispose()
+        } catch (_: Exception) {
+        }
         peerConnection = null
 
         try {

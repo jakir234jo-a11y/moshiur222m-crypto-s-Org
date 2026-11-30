@@ -226,6 +226,51 @@ test("Chats & Messages: participant isolation, sender checks, and non-member den
       updatedAt: ts,
     })
   );
+  // Both participants in a direct chat can toggle disappearingSeconds; non-participant cannot
+  await assertSucceeds(
+    bobDb.collection("chats").doc("chat_ab").update({
+      disappearingSeconds: 86400,
+      updatedAt: nowPast(),
+    })
+  );
+  await assertFails(
+    charlieDb.collection("chats").doc("chat_ab").update({
+      disappearingSeconds: 604800,
+      updatedAt: nowPast(),
+    })
+  );
+
+  // In a group chat, only admins can toggle disappearingSeconds
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("group_abc").set({
+      type: "group",
+      participantUids: [ALICE_UID, BOB_UID],
+      adminUids: [ALICE_UID],
+      title: "Study Group",
+      inviteEnabled: false,
+      announcementsOnly: false,
+      disappearingSeconds: 0,
+      unreadCounts: { [ALICE_UID]: 0, [BOB_UID]: 0 },
+      pinnedByUids: [],
+      archivedByUids: [],
+      mutedByUids: [],
+      typingUids: [],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("chats").doc("group_abc").update({
+      disappearingSeconds: 86400,
+      updatedAt: nowPast(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("group_abc").update({
+      disappearingSeconds: 86400,
+      updatedAt: nowPast(),
+    })
+  );
 });
 
 test("Statuses, Communities, and WebRTC Calls enforce strict membership and signaling rules", async () => {

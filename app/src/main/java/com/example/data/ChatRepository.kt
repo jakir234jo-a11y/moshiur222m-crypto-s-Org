@@ -218,6 +218,9 @@ class ChatRepository(
             } ?: return Result.failure(IllegalArgumentException("No active group found for invite code $normalized"))
 
             if (uid !in match.participantUids) {
+                if (match.participantUids.size >= 50) {
+                    return Result.failure(IllegalStateException("This group is full (max 50 members)."))
+                }
                 db.collection("chats").document(match.id).update(
                     mapOf(
                         "participantUids" to (match.participantUids + uid).distinct(),
@@ -315,7 +318,7 @@ class ChatRepository(
 
             db.collection("chats").document(chat.id).update(
                 mapOf(
-                    "lastMessageText" to preview,
+                    "lastMessageText" to preview.take(500),
                     "lastMessageSenderId" to uid,
                     "lastMessageType" to type,
                     "lastMessageAt" to FieldValue.serverTimestamp(),

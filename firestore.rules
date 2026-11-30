@@ -348,6 +348,12 @@ service cloud.firestore {
                             'lastMessageAt', 'unreadCounts', 'pinnedByUids', 'archivedByUids',
                             'mutedByUids', 'typingUids', 'updatedAt'
                           ])) ||
+                         // Branch 1b: Direct chat participant toggling disappearing messages timer
+                         (existing().type == 'direct' &&
+                          request.auth.uid in existing().participantUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'disappearingSeconds', 'updatedAt'
+                          ])) ||
                          // Branch 2: Group admin managing group settings/members
                          (existing().type == 'group' &&
                           request.auth.uid in existing().adminUids &&

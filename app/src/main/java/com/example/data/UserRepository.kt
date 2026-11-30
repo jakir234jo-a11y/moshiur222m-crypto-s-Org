@@ -456,9 +456,33 @@ class UserRepository(
     suspend fun deleteAccountData(): Result<Unit> {
         return try {
             val uid = requireUserId()
-            db.collection("publicUsers").document(uid).delete().await()
-            db.collection("users").document(uid).delete().await()
-            auth.currentUser?.delete()?.await()
+            val user = auth.currentUser
+                ?: return Result.failure(IllegalStateException("Not authenticated"))
+            val lastSignIn = user.metadata?.lastSignInTimestamp ?: 0L
+            if (lastSignIn > 0L && (System.currentTimeMillis() - lastSignIn) > 4 * 60_000L) {
+                return Result.failure(
+                    IllegalStateException("For security, please log out and sign in with Google again before deleting your account.")
+                )
+            }
+
+            val publicRef = db.collection("publicUsers").document(uid)
+            val privateRef = db.collection("users").document(uid)
+            val publicBackup = publicRef.get().await().data
+            val privateBackup = privateRef.get().await().data
+
+            publicRef.delete().await()
+            privateRef.delete().await()
+            try {
+                user.delete().await()
+            } catch (authErr: Exception) {
+                // Restore profile documents if Auth delete failed (e.g., recent-login required)
+                try {
+                    if (publicBackup != null) publicRef.set(publicBackup).await()
+                    if (privateBackup != null) privateRef.set(privateBackup).await()
+                } catch (_: Exception) {
+                }
+                throw authErr
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

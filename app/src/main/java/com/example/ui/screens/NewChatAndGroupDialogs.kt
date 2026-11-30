@@ -169,8 +169,11 @@ fun NewChatDiscoveryDialog(
 
                 HorizontalDivider()
 
+                val visibleContacts = remember(contacts, blockedUids) {
+                    contacts.filter { it.contactUid !in blockedUids }
+                }
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    if (contacts.isNotEmpty() && query.isBlank()) {
+                    if (visibleContacts.isNotEmpty() && query.isBlank()) {
                         item {
                             Text(
                                 text = "Saved Contacts",
@@ -179,7 +182,7 @@ fun NewChatDiscoveryDialog(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                             )
                         }
-                        items(contacts, key = { "c_${it.contactUid}" }) { contact ->
+                        items(visibleContacts, key = { "c_${it.contactUid}" }) { contact ->
                             val pub = discoverableUsers.firstOrNull { it.userId == contact.contactUid }
                                 ?: PublicUser(
                                     userId = contact.contactUid,
