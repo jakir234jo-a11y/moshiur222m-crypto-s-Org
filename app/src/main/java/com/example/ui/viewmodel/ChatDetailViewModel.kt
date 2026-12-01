@@ -38,7 +38,7 @@ class ChatDetailViewModel(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val chatState: StateFlow<Chat?> = _chatId
         .flatMapLatest { id ->
-            if (id.isBlank()) flowOf(null) else chatRepo.observeChat(id)
+            if (id.isBlank()) flowOf(null) else chatRepo.observeChat(id, currentUserId)
         }
         .catch { error ->
             val fsError = generateSequence(error) { it.cause }

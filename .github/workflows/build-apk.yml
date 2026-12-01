@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android Debug APK
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
-    name: Build MS Messenger APK
+  build-debug-apk:
+    name: Build MS Messenger Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -23,13 +23,28 @@ jobs:
       - name: Set up Android SDK
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          if [ ! -d "$SDK_DIR" ] || [ ! -w "$SDK_DIR" ]; then
+          if command -v sudo >/dev/null 2>&1; then
             sudo mkdir -p "$SDK_DIR"
             sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
+          else
+            mkdir -p "$SDK_DIR"
           fi
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+          install_cmdline_tools() {
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" -o /tmp/cmdline-tools.zip
+            rm -rf /tmp/cmdline-tools-unpack
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unpack
+            rm -rf "$SDK_DIR/cmdline-tools/latest"
+            mv /tmp/cmdline-tools-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            chmod +x "$SDKMANAGER"
+          }
 
           SDKMANAGER=""
           for candidate in \
@@ -47,38 +62,62 @@ jobs:
           fi
 
           if [ -z "$SDKMANAGER" ]; then
-            mkdir -p "$SDK_DIR/cmdline-tools"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
-            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unpack
-            rm -rf "$SDK_DIR/cmdline-tools/latest"
-            mv /tmp/cmdline-tools-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
-            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            install_cmdline_tools
           fi
 
           (yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1) || true
           yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
 
-          if [ ! -d "$SDK_DIR/platforms/android-36.1" ]; then
-            echo "Refreshing Android cmdline-tools to install android-36.1..."
-            mkdir -p "$SDK_DIR/cmdline-tools"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
-            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unpack
-            rm -rf "$SDK_DIR/cmdline-tools/latest"
-            mv /tmp/cmdline-tools-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
-            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDK_DIR/platforms/android-36.1/android.jar" ] || [ ! -d "$SDK_DIR/build-tools/36.0.0" ]; then
+            echo "Refreshing Android cmdline-tools to install android-36.1 and build-tools;36.0.0..."
+            install_cmdline_tools
             (yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1) || true
             yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
           fi
 
+          if [ ! -f "$SDK_DIR/platforms/android-36.1/android.jar" ] || [ ! -d "$SDK_DIR/build-tools/36.0.0" ]; then
+            echo "ERROR: Required Android SDK components (platforms;android-36.1 or build-tools;36.0.0) are missing in $SDK_DIR"
+            ls -la "$SDK_DIR/platforms" || true
+            ls -la "$SDK_DIR/build-tools" || true
+            exit 1
+          fi
+
+          echo "Verified Android SDK in $SDK_DIR:"
+          ls -la "$SDK_DIR/platforms"
+          ls -la "$SDK_DIR/build-tools"
+
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.3.1"
+          validate-wrappers: false
+          cache-provider: basic
+
+      - name: Verify Gradle 9.3.1
+        run: |
+          if ! command -v gradle >/dev/null 2>&1 || ! gradle --version | grep -q "Gradle 9.3.1"; then
+            echo "Installing Gradle 9.3.1 fallback distribution..."
+            curl -fsSL "https://services.gradle.org/distributions/gradle-9.3.1-bin.zip" -o /tmp/gradle-9.3.1-bin.zip
+            GRADLE_BASE="/opt/gradle-9.3.1"
+            if command -v sudo >/dev/null 2>&1; then
+              sudo rm -rf "$GRADLE_BASE"
+              sudo mkdir -p "$GRADLE_BASE"
+              sudo chown -R "$(id -u):$(id -g)" "$GRADLE_BASE"
+            else
+              rm -rf "$GRADLE_BASE"
+              mkdir -p "$GRADLE_BASE"
+            fi
+            unzip -q /tmp/gradle-9.3.1-bin.zip -d "$GRADLE_BASE"
+            rm -f /tmp/gradle-9.3.1-bin.zip
+            GRADLE_BIN_DIR="$(dirname "$(find "$GRADLE_BASE" -type f -name gradle -path '*/bin/gradle' | head -n 1)")"
+            echo "$GRADLE_BIN_DIR" >> "$GITHUB_PATH"
+            export PATH="$GRADLE_BIN_DIR:$PATH"
+          fi
+          gradle --version
 
       - name: Prepare build files and debug keystore
         run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
           if [ ! -f .env ] && [ ! -f .env.example ]; then
             touch .env
           fi
@@ -105,47 +144,3 @@ jobs:
           name: MS-Messenger-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-      - name: Check optional release signing secrets
-        id: release_signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Decode Release Keystore (Optional)
-        if: steps.release_signing.outputs.enabled == 'true'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-
-      - name: Build Signed Release APK & AAB (Optional)
-        if: steps.release_signing.outputs.enabled == 'true'
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: >
-          gradle :app:assembleRelease :app:bundleRelease
-          --no-daemon
-          --no-configuration-cache
-          --max-workers=2
-          --stacktrace
-          -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
-
-      - name: Upload Release APK & AAB (Optional)
-        if: steps.release_signing.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: MS-Messenger-release-builds
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: warn

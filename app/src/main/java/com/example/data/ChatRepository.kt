@@ -65,22 +65,26 @@ class ChatRepository(
         )
     }
 
-    fun observeChat(chatId: String): Flow<Chat?> = flow {
-        if (chatId.isBlank()) {
+    fun observeChat(chatId: String, userId: String = auth.currentUser?.uid.orEmpty()): Flow<Chat?> = flow {
+        if (chatId.isBlank() || userId.isBlank()) {
             emit(null)
             return@flow
         }
-        val path = "chats/$chatId"
+        val path = "chats"
         emitAll(
-            db.collection("chats").document(chatId)
+            db.collection("chats")
+                .whereArrayContains("participantUids", userId)
                 .snapshots()
-                .map { it.toObject(Chat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .map { snap ->
+                    snap.documents.firstOrNull { it.id == chatId }
+                        ?.toObject(Chat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
                 .catch { error ->
                     val fsError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsError == null && error is CancellationException) throw error
-                    if (auth.currentUser != null) {
-                        handleFirestoreError(fsError ?: error, OperationType.GET, path)
+                    if (auth.currentUser?.uid == userId) {
+                        handleFirestoreError(fsError ?: error, OperationType.LIST, path)
                     }
                     throw error
                 }
@@ -124,26 +128,51 @@ class ChatRepository(
             require(peerUid.isNotBlank() && peerUid != uid) { "Invalid peer user" }
             val ordered = listOf(uid, peerUid).sorted()
             val deterministicId = "dm_${ordered[0].take(20)}_${ordered[1].take(20)}"
+
+            val existingSnap = db.collection("chats")
+                .whereArrayContains("participantUids", uid)
+                .get()
+                .await()
+            val existingChat = existingSnap.documents.firstOrNull { doc ->
+                doc.id == deterministicId ||
+                    (doc.getString("type") == "direct" &&
+                        (doc.get("participantUids") as? List<*>)?.contains(peerUid) == true)
+            }
+            if (existingChat != null) {
+                return Result.success(existingChat.id)
+            }
+
             val docRef = db.collection("chats").document(deterministicId)
-            val snap = docRef.get().await()
-            if (!snap.exists()) {
-                val payload = mapOf(
-                    "type" to "direct",
-                    "participantUids" to ordered,
-                    "adminUids" to ordered,
-                    "title" to "",
-                    "inviteEnabled" to false,
-                    "announcementsOnly" to false,
-                    "disappearingSeconds" to 0L,
-                    "unreadCounts" to mapOf(uid to 0L, peerUid to 0L),
-                    "pinnedByUids" to emptyList<String>(),
-                    "archivedByUids" to emptyList<String>(),
-                    "mutedByUids" to emptyList<String>(),
-                    "typingUids" to emptyList<String>(),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            val payload = mapOf(
+                "type" to "direct",
+                "participantUids" to ordered,
+                "adminUids" to ordered,
+                "title" to "",
+                "inviteEnabled" to false,
+                "announcementsOnly" to false,
+                "disappearingSeconds" to 0L,
+                "unreadCounts" to mapOf(uid to 0L, peerUid to 0L),
+                "pinnedByUids" to emptyList<String>(),
+                "archivedByUids" to emptyList<String>(),
+                "mutedByUids" to emptyList<String>(),
+                "typingUids" to emptyList<String>(),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            try {
                 docRef.set(payload).await()
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    val retrySnap = db.collection("chats")
+                        .whereArrayContains("participantUids", uid)
+                        .get()
+                        .await()
+                    val concurrentDoc = retrySnap.documents.firstOrNull { it.id == deterministicId }
+                    if (concurrentDoc != null) {
+                        return Result.success(concurrentDoc.id)
+                    }
+                }
+                throw e
             }
             Result.success(deterministicId)
         } catch (e: CancellationException) {

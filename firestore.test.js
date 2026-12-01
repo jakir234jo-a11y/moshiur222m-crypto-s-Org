@@ -134,7 +134,30 @@ test("Chats & Messages: participant isolation, sender checks, and non-member den
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
   const ts = nowPast();
 
-  // Alice creates a direct chat with Bob
+  // Participant list-before-create succeeds even when no DM exists yet, then deterministic DM create succeeds
+  await assertSucceeds(
+    aliceDb.collection("chats").where("participantUids", "array-contains", ALICE_UID).get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("dm_alice_123_bob_456").set({
+      type: "direct",
+      participantUids: [ALICE_UID, BOB_UID],
+      adminUids: [ALICE_UID, BOB_UID],
+      title: "",
+      inviteEnabled: false,
+      announcementsOnly: false,
+      disappearingSeconds: 0,
+      unreadCounts: { [ALICE_UID]: 0, [BOB_UID]: 0 },
+      pinnedByUids: [],
+      archivedByUids: [],
+      mutedByUids: [],
+      typingUids: [],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice creates a direct chat with Bob (using chat_ab id for downstream message tests)
   await assertSucceeds(
     aliceDb.collection("chats").doc("chat_ab").set({
       type: "direct",
