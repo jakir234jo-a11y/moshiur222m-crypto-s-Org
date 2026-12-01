@@ -2,19 +2,30 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Call
@@ -24,7 +35,9 @@ import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -33,30 +46,40 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.call.WebRtcCallManager
 import com.example.data.CallSession
 import com.example.data.Chat
 import com.example.data.PreferencesManager
 import com.example.data.PublicUser
 import com.example.data.UiState
-import com.example.notifications.NotificationHelper
+import com.example.notifications.BackgroundPermissionHelper
+import com.example.notifications.IncomingAlertCoordinator
 import com.example.ui.components.EmptyStateView
 import com.example.ui.viewmodel.ChatDetailViewModel
 import com.example.ui.viewmodel.MainSessionViewModel
@@ -105,6 +128,8 @@ fun MainAdaptiveShell(
     val themeMode by sessionVm.themeMode.collectAsStateWithLifecycle()
     val wallpaperId by sessionVm.wallpaperId.collectAsStateWithLifecycle()
     val appLockEnabled by sessionVm.appLockEnabled.collectAsStateWithLifecycle()
+    val alwaysOnBackground by sessionVm.alwaysOnBackground.collectAsStateWithLifecycle()
+    val callRingtoneEnabled by sessionVm.callRingtoneEnabled.collectAsStateWithLifecycle()
     val selectedChatId by sessionVm.selectedChatId.collectAsStateWithLifecycle()
     val snackbarMessage by sessionVm.snackbarMessage.collectAsStateWithLifecycle()
     val isBusy by sessionVm.isBusy.collectAsStateWithLifecycle()
@@ -207,8 +232,69 @@ fun MainAdaptiveShell(
         }
     }
 
-    // Track last notified incoming call ID and unread message timestamps to emit local notifications cleanly
-    var lastNotifiedCallId by remember { mutableStateOf<String?>(null) }
+    var hasNotifPerm by remember {
+        mutableStateOf(BackgroundPermissionHelper.hasNotificationPermission(context))
+    }
+    var ignoringBatteryOpt by remember {
+        mutableStateOf(BackgroundPermissionHelper.isIgnoringBatteryOptimizations(context))
+    }
+    var setupBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    var autoAskedNotif by rememberSaveable { mutableStateOf(false) }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPerm = granted || BackgroundPermissionHelper.hasNotificationPermission(context)
+        if (granted && alwaysOnBackground) {
+            BackgroundPermissionHelper.syncBackgroundServiceState(context, enabled = true, isSignedIn = true)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, alwaysOnBackground) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifPerm = BackgroundPermissionHelper.hasNotificationPermission(context)
+                ignoringBatteryOpt = BackgroundPermissionHelper.isIgnoringBatteryOptimizations(context)
+                BackgroundPermissionHelper.syncBackgroundServiceState(
+                    context = context,
+                    enabled = alwaysOnBackground,
+                    isSignedIn = true
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(alwaysOnBackground, hasNotifPerm) {
+        BackgroundPermissionHelper.syncBackgroundServiceState(
+            context = context,
+            enabled = alwaysOnBackground,
+            isSignedIn = true
+        )
+    }
+
+    LaunchedEffect(callRingtoneEnabled) {
+        IncomingAlertCoordinator.setCallRingtoneEnabled(callRingtoneEnabled)
+    }
+
+    LaunchedEffect(Unit) {
+        if (!autoAskedNotif && !hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            autoAskedNotif = true
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(currentTab, selectedChatId) {
+        IncomingAlertCoordinator.setActiveChat(
+            if (currentTab == MainTab.CHATS) selectedChatId else null
+        )
+    }
+
+    // Track incoming calls and unread messages through the shared IncomingAlertCoordinator
     val incomingRingingCall: CallSession? = remember(calls, sessionVm.currentUserId, activeCallState.callSession) {
         if (activeCallState.callSession != null) null
         else calls.firstOrNull {
@@ -216,40 +302,22 @@ fun MainAdaptiveShell(
         }
     }
 
-    LaunchedEffect(incomingRingingCall?.id) {
-        val c = incomingRingingCall
-        if (c != null && c.id != lastNotifiedCallId) {
-            lastNotifiedCallId = c.id
-            NotificationHelper.showNotification(
-                context = context,
-                channelId = NotificationHelper.CHANNEL_CALLS,
-                notificationId = c.id.hashCode(),
-                title = "Incoming ${if (c.callType == "video") "Video" else "Voice"} Call",
-                body = "${c.callerName} is calling you on MS Messenger"
-            )
-        }
+    LaunchedEffect(calls, activeCallState.callSession) {
+        IncomingAlertCoordinator.processCallsSnapshot(
+            context = context,
+            currentUserId = sessionVm.currentUserId,
+            calls = calls,
+            hasActiveCall = activeCallState.callSession != null
+        )
     }
 
-    var knownUnreadMap by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
-    LaunchedEffect(chats, selectedChatId) {
-        val nextMap = chats.associate { it.id to (it.unreadCounts[sessionVm.currentUserId] ?: 0L) }
-        chats.forEach { chat ->
-            val prev = knownUnreadMap[chat.id] ?: 0L
-            val cur = nextMap[chat.id] ?: 0L
-            val isMuted = sessionVm.currentUserId in chat.mutedByUids
-            if (cur > prev && chat.id != selectedChatId && !isMuted && knownUnreadMap.isNotEmpty()) {
-                val peer = chat.participantUids.firstOrNull { it != sessionVm.currentUserId }?.let { usersById[it] }
-                val title = if (chat.type == "group") chat.title else (peer?.displayName ?: "New Message")
-                NotificationHelper.showNotification(
-                    context = context,
-                    channelId = NotificationHelper.CHANNEL_MESSAGES,
-                    notificationId = chat.id.hashCode(),
-                    title = title,
-                    body = chat.lastMessageText ?: "Sent a message"
-                )
-            }
-        }
-        knownUnreadMap = nextMap
+    LaunchedEffect(chats, usersById) {
+        IncomingAlertCoordinator.processChatsSnapshot(
+            context = context,
+            currentUserId = sessionVm.currentUserId,
+            chats = chats,
+            usersById = usersById
+        )
     }
 
     val totalUnreadChats = remember(chats, sessionVm.currentUserId) {
@@ -344,7 +412,81 @@ fun MainAdaptiveShell(
                 VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                val needsBgPermissions = alwaysOnBackground && (!hasNotifPerm || !ignoringBatteryOpt) && !setupBannerDismissed
+                AnimatedVisibility(visible = needsBgPermissions && !showCompactChatDetail) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (!hasNotifPerm) Icons.Filled.NotificationsActive else Icons.Filled.BatteryChargingFull,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.bg_setup_banner_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { setupBannerDismissed = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("dismiss_background_banner_button")
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.bg_setup_later),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.bg_setup_banner_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    Button(
+                                        onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("allow_notifications_banner_button")
+                                    ) {
+                                        Text(stringResource(R.string.bg_setup_allow_notifications))
+                                    }
+                                }
+                                if (!ignoringBatteryOpt) {
+                                    Button(
+                                        onClick = {
+                                            if (!BackgroundPermissionHelper.launchIgnoreBatteryOptimizations(context)) {
+                                                sessionVm.showMessage("Open phone Settings → Battery → MS Messenger → Unrestricted")
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("allow_battery_banner_button")
+                                    ) {
+                                        Text(stringResource(R.string.bg_setup_allow_battery))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (currentTab) {
                     MainTab.CHATS -> {
                         if (isExpanded) {
@@ -560,6 +702,8 @@ fun MainAdaptiveShell(
                             themeMode = themeMode,
                             wallpaperId = wallpaperId,
                             appLockEnabled = appLockEnabled,
+                            alwaysOnBackground = alwaysOnBackground,
+                            callRingtoneEnabled = callRingtoneEnabled,
                             exportedBackupJson = exportedBackupJson,
                             prefs = prefs,
                             onSaveProfile = { username, displayName, about, uri, existing ->
@@ -573,6 +717,12 @@ fun MainAdaptiveShell(
                             onUpdateNotificationsAndStorage = { s, ad, lang, tu, tuser, tpass ->
                                 sessionVm.updateNotificationsAndStorage(s, ad, lang, tu, tuser, tpass)
                             },
+                            onToggleAlwaysOnBackground = { enabled ->
+                                sessionVm.setAlwaysOnBackground(context, enabled)
+                            },
+                            onToggleCallRingtone = { enabled ->
+                                sessionVm.setCallRingtoneEnabled(enabled)
+                            },
                             onUnblockUser = { uid -> sessionVm.unblockUser(uid) },
                             onExportBackup = { sessionVm.exportChatBackup() },
                             onClearExportedBackup = { sessionVm.clearExportedBackup() },
@@ -583,6 +733,7 @@ fun MainAdaptiveShell(
                             onNotifyToast = { sessionVm.showMessage(it) }
                         )
                     }
+                }
                 }
             }
         }

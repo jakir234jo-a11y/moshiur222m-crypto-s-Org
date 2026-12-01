@@ -49,6 +49,8 @@ import com.example.data.UiState
 import com.example.data.UserRepository
 import com.example.data.authStateFlow
 import com.example.data.signOutUser
+import com.example.notifications.BackgroundMessagingService
+import com.example.notifications.IncomingAlertCoordinator
 import com.example.notifications.NotificationHelper
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AuthScreen
@@ -92,6 +94,12 @@ class MainActivity : ComponentActivity() {
 
             MsMessengerTheme(themeMode = themeModePref) {
                 val user = firebaseUser
+                LaunchedEffect(user?.uid) {
+                    if (user == null) {
+                        IncomingAlertCoordinator.resetSession()
+                        BackgroundMessagingService.stop(applicationContext)
+                    }
+                }
                 if (user == null) {
                     AuthScreen(onAuthSuccess = {})
                 } else {
@@ -140,13 +148,19 @@ class MainActivity : ComponentActivity() {
                         val appUnlocked by sessionVm.appUnlocked.collectAsStateWithLifecycle()
                         val isBusy by sessionVm.isBusy.collectAsStateWithLifecycle()
 
-                        // Sync online presence with lifecycle
+                        // Sync online presence and foreground alert state with lifecycle
                         val lifecycleOwner = LocalLifecycleOwner.current
                         DisposableEffect(lifecycleOwner, uid) {
                             val observer = LifecycleEventObserver { _, event ->
                                 when (event) {
-                                    Lifecycle.Event.ON_START -> sessionVm.setOnlinePresence(true)
-                                    Lifecycle.Event.ON_STOP -> sessionVm.setOnlinePresence(false)
+                                    Lifecycle.Event.ON_START -> {
+                                        IncomingAlertCoordinator.setAppForeground(true)
+                                        sessionVm.setOnlinePresence(true)
+                                    }
+                                    Lifecycle.Event.ON_STOP -> {
+                                        IncomingAlertCoordinator.setAppForeground(false)
+                                        sessionVm.setOnlinePresence(false)
+                                    }
                                     else -> Unit
                                 }
                             }

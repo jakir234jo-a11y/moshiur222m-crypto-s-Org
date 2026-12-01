@@ -22,6 +22,8 @@ import com.example.data.UserPrivate
 import com.example.data.UserRepository
 import com.example.data.sha256Hex
 import com.example.media.DeviceContactItem
+import com.example.notifications.BackgroundPermissionHelper
+import com.example.notifications.IncomingAlertCoordinator
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -81,6 +83,12 @@ class MainSessionViewModel(
 
     val twoStepPinHash: StateFlow<String?> = prefs.twoStepPinHashFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    val alwaysOnBackground: StateFlow<Boolean> = prefs.alwaysOnBackgroundFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
+
+    val callRingtoneEnabled: StateFlow<Boolean> = prefs.callRingtoneEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
 
     private val _appUnlocked = MutableStateFlow(false)
     val appUnlocked: StateFlow<Boolean> = _appUnlocked.asStateFlow()
@@ -443,6 +451,34 @@ class MainSessionViewModel(
                 turnUsername = turnUser,
                 turnCredential = turnPass
             ).onSuccess { _snackbarMessage.value = "Settings saved" }
+        }
+    }
+
+    fun setAlwaysOnBackground(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setAlwaysOnBackground(enabled)
+            BackgroundPermissionHelper.syncBackgroundServiceState(
+                context = context,
+                enabled = enabled,
+                isSignedIn = true
+            )
+            _snackbarMessage.value = if (enabled) {
+                "Always-on background sync enabled"
+            } else {
+                "Always-on background sync paused"
+            }
+        }
+    }
+
+    fun setCallRingtoneEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setCallRingtoneEnabled(enabled)
+            IncomingAlertCoordinator.setCallRingtoneEnabled(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Call ringtone enabled"
+            } else {
+                "Call ringtone muted"
+            }
         }
     }
 

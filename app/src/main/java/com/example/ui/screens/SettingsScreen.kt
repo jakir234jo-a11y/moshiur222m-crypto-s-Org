@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.text.format.Formatter
@@ -36,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CleaningServices
@@ -48,8 +48,10 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoSizeSelectActual
+import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
@@ -59,7 +61,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -72,6 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,13 +88,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.data.BlockedUser
 import com.example.data.ChatWallpaperOption
 import com.example.data.PreferencesManager
 import com.example.data.PublicUser
 import com.example.data.UserPrivate
+import com.example.notifications.BackgroundPermissionHelper
+import com.example.notifications.CallRingtonePlayer
 import com.example.ui.components.AvatarCircle
 
 private val VISIBILITY_OPTIONS = listOf(
@@ -120,6 +126,8 @@ fun SettingsScreen(
     themeMode: String,
     wallpaperId: String,
     appLockEnabled: Boolean,
+    alwaysOnBackground: Boolean,
+    callRingtoneEnabled: Boolean,
     exportedBackupJson: String?,
     prefs: PreferencesManager,
     onSaveProfile: (username: String, displayName: String, about: String, avatarUri: Uri?, existingAvatarUrl: String?) -> Unit,
@@ -134,6 +142,8 @@ fun SettingsScreen(
         turnUser: String?,
         turnPass: String?
     ) -> Unit,
+    onToggleAlwaysOnBackground: (Boolean) -> Unit,
+    onToggleCallRingtone: (Boolean) -> Unit,
     onUnblockUser: (String) -> Unit,
     onExportBackup: () -> Unit,
     onClearExportedBackup: () -> Unit,
@@ -156,11 +166,26 @@ fun SettingsScreen(
     var visibilityField by remember { mutableStateOf("") }
 
     var cacheBytes by remember { mutableLongStateOf(prefs.calculateCacheSizeBytes()) }
+    var notifGranted by remember { mutableStateOf(BackgroundPermissionHelper.hasNotificationPermission(context)) }
+    var ignoringBatteryOpt by remember { mutableStateOf(BackgroundPermissionHelper.isIgnoringBatteryOptimizations(context)) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifGranted = BackgroundPermissionHelper.hasNotificationPermission(context)
+                ignoringBatteryOpt = BackgroundPermissionHelper.isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        onNotifyToast(if (granted) "Notifications enabled" else "Notification permission denied")
+        notifGranted = granted || BackgroundPermissionHelper.hasNotificationPermission(context)
+        onNotifyToast(if (notifGranted) "Notifications enabled" else "Notification permission denied")
     }
 
     Scaffold(
@@ -353,11 +378,57 @@ fun SettingsScreen(
             }
 
             // Notifications & Calling
-            item { SettingsSectionHeader("Notifications & WebRTC Calling") }
+            item { SettingsSectionHeader("Notifications, Background & Calling") }
             item {
-                val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                } else true
+                SettingsSwitchRow(
+                    icon = Icons.Filled.Sync,
+                    title = "Always-On Background Sync",
+                    subtitle = "Keep listening for new messages and incoming calls even when the app is closed",
+                    checked = alwaysOnBackground,
+                    onCheckedChange = onToggleAlwaysOnBackground,
+                    testTag = "settings_always_on_bg_switch"
+                )
+            }
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.BatteryChargingFull,
+                    title = "Unrestricted Battery Usage",
+                    subtitle = if (ignoringBatteryOpt) {
+                        "Allowed — Android will keep background alerts active"
+                    } else {
+                        "Restricted — Tap to disable battery optimization for reliable alerts"
+                    },
+                    onClick = {
+                        if (!BackgroundPermissionHelper.launchIgnoreBatteryOptimizations(context)) {
+                            onNotifyToast("Open phone Settings → Battery → MS Messenger → Unrestricted")
+                        }
+                    },
+                    testTag = "settings_battery_optimization_row"
+                )
+            }
+            item {
+                SettingsSwitchRow(
+                    icon = Icons.Filled.RingVolume,
+                    title = "Call Ringtone & Dialing Sound",
+                    subtitle = "Play your phone ringtone and vibration for incoming calls",
+                    checked = callRingtoneEnabled,
+                    onCheckedChange = onToggleCallRingtone,
+                    testTag = "settings_call_ringtone_switch"
+                )
+            }
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.Notifications,
+                    title = "Test Call Ringtone",
+                    subtitle = "Tap to preview your incoming call ringtone sound",
+                    onClick = {
+                        CallRingtonePlayer.playTestRingtone(context)
+                        onNotifyToast("Playing call ringtone preview…")
+                    },
+                    testTag = "settings_test_ringtone_row"
+                )
+            }
+            item {
                 val currentSound = userPrivate?.notificationSound ?: "chime"
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -366,9 +437,12 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Notification Tone", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (notifGranted) "System notifications permitted" else "Tap to enable Android notification permission",
+                                if (notifGranted) "System notifications permitted (tap to manage)" else "Tap Allow to enable Android notifications",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable {
+                                    BackgroundPermissionHelper.openAppNotificationSettings(context)
+                                }
                             )
                         }
                         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -948,11 +1022,13 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -21,6 +21,8 @@ class PreferencesManager(private val context: Context) {
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val TWO_STEP_PIN_HASH = stringPreferencesKey("two_step_pin_hash")
         val FONT_SCALE = stringPreferencesKey("font_scale")
+        val ALWAYS_ON_BACKGROUND = booleanPreferencesKey("always_on_background")
+        val CALL_RINGTONE_ENABLED = booleanPreferencesKey("call_ringtone_enabled")
     }
 
     val themeModeFlow: Flow<String> = context.dataStore.data.map { it[Keys.THEME_MODE] ?: "system" }
@@ -28,6 +30,8 @@ class PreferencesManager(private val context: Context) {
     val appLockEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[Keys.APP_LOCK_ENABLED] ?: false }
     val twoStepPinHashFlow: Flow<String?> = context.dataStore.data.map { it[Keys.TWO_STEP_PIN_HASH] }
     val languageCodeFlow: Flow<String> = context.dataStore.data.map { it[Keys.LANGUAGE_CODE] ?: "en" }
+    val alwaysOnBackgroundFlow: Flow<Boolean> = context.dataStore.data.map { it[Keys.ALWAYS_ON_BACKGROUND] ?: true }
+    val callRingtoneEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[Keys.CALL_RINGTONE_ENABLED] ?: true }
 
     suspend fun setThemeMode(mode: String) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode }
@@ -47,6 +51,14 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setAutoDownload(mode: String) {
         context.dataStore.edit { it[Keys.AUTO_DOWNLOAD] = mode }
+    }
+
+    suspend fun setAlwaysOnBackground(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ALWAYS_ON_BACKGROUND] = enabled }
+    }
+
+    suspend fun setCallRingtoneEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CALL_RINGTONE_ENABLED] = enabled }
     }
 
     suspend fun setAppLock(enabled: Boolean, pinHash: String? = null) {

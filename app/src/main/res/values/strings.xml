@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">MS Messenger</string>
+    <string name="bg_service_notif_title">MS Messenger Background Sync</string>
+    <string name="bg_service_notif_body">Active in background for instant message and call alerts</string>
+    <string name="bg_setup_banner_title">Enable Always-On Background Alerts</string>
+    <string name="bg_setup_banner_body">Allow notifications and unrestricted battery so messages and call ringtones work even when MS Messenger is closed.</string>
+    <string name="bg_setup_allow_notifications">Allow Notifications</string>
+    <string name="bg_setup_allow_battery">Allow Unrestricted Battery</string>
+    <string name="bg_setup_later">Later</string>
 </resources>

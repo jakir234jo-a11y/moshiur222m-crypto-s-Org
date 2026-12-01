@@ -35,12 +35,24 @@ class MsMessagingService : FirebaseMessagingService() {
         }
         val title = remoteMessage.notification?.title ?: remoteMessage.data["title"] ?: "MS Messenger"
         val body = remoteMessage.notification?.body ?: remoteMessage.data["body"] ?: "New activity"
+        if (kind == "incoming_call") {
+            val callId = remoteMessage.data["callId"]
+            IncomingAlertCoordinator.markFcmIncomingCallNotified(
+                context = applicationContext,
+                callId = callId,
+                title = title,
+                body = body
+            )
+            return
+        }
         NotificationHelper.showNotification(
             context = applicationContext,
             channelId = channel,
             notificationId = System.currentTimeMillis().toInt(),
             title = title,
-            body = body
+            body = body,
+            ongoing = false,
+            category = if (channel == NotificationHelper.CHANNEL_MESSAGES) "msg" else null
         )
     }
 }

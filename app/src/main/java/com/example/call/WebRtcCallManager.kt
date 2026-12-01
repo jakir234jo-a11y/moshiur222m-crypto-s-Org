@@ -7,6 +7,8 @@ import com.example.data.CallSession
 import com.example.data.CallSignal
 import com.example.data.SocialCallRepository
 import com.example.data.UserPrivate
+import com.example.notifications.CallRingtonePlayer
+import com.example.notifications.IncomingAlertCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -126,6 +128,7 @@ class WebRtcCallManager(
     ) {
         scope.launch {
             resetInternalState()
+            IncomingAlertCoordinator.setActiveCallInProgress(true)
             val createRes = socialCallRepository.createCallSession(
                 chatId = chatId,
                 callerName = currentUserName,
@@ -135,6 +138,7 @@ class WebRtcCallManager(
                 groupCall = isGroupCall
             )
             val session = createRes.getOrElse { err ->
+                IncomingAlertCoordinator.setActiveCallInProgress(false)
                 _uiState.value = ActiveCallUiState(errorMessage = err.localizedMessage ?: "Unable to start call")
                 return@launch
             }
@@ -149,6 +153,7 @@ class WebRtcCallManager(
                 connectionLabel = "Calling…"
             )
             configureAudioRouting(speaker = isVideo)
+            CallRingtonePlayer.startOutgoingRingback(IncomingAlertCoordinator.isCallRingtoneEnabled())
             CallForegroundService.start(context, peerDisplayName, isVideo)
 
             try {
@@ -163,6 +168,7 @@ class WebRtcCallManager(
             } catch (t: Throwable) {
                 Log.e(tag, "Failed to initialize WebRTC outgoing call", t)
                 resetInternalState()
+                IncomingAlertCoordinator.setActiveCallInProgress(false)
                 CallForegroundService.stop(context)
                 _uiState.value = ActiveCallUiState(
                     callSession = session,
@@ -183,6 +189,8 @@ class WebRtcCallManager(
     ) {
         scope.launch {
             resetInternalState()
+            IncomingAlertCoordinator.setActiveCallInProgress(true)
+            IncomingAlertCoordinator.clearCallAlerts(context, session.id)
             val isVideo = session.callType == "video"
             _uiState.value = ActiveCallUiState(
                 callSession = session,
@@ -211,6 +219,7 @@ class WebRtcCallManager(
             } catch (t: Throwable) {
                 Log.e(tag, "Failed to initialize WebRTC incoming call", t)
                 resetInternalState()
+                IncomingAlertCoordinator.setActiveCallInProgress(false)
                 CallForegroundService.stop(context)
                 _uiState.value = ActiveCallUiState(
                     callSession = session,
@@ -225,6 +234,7 @@ class WebRtcCallManager(
     }
 
     fun declineCall(callId: String) {
+        IncomingAlertCoordinator.clearCallAlerts(context, callId)
         scope.launch {
             socialCallRepository.updateCallSession(callId = callId, status = "declined")
             endCallLocally()
@@ -235,6 +245,8 @@ class WebRtcCallManager(
         val current = _uiState.value
         val session = current.callSession
         val duration = current.durationSeconds
+        CallRingtonePlayer.stopOutgoingRingback()
+        CallRingtonePlayer.stopIncomingRingtone()
         scope.launch {
             if (session != null && session.status !in listOf("ended", "missed", "declined")) {
                 val finalStatus = if (current.isConnected || duration > 0L) "ended" else "missed"
@@ -315,6 +327,7 @@ class WebRtcCallManager(
                 when (state) {
                     PeerConnection.IceConnectionState.CONNECTED,
                     PeerConnection.IceConnectionState.COMPLETED -> {
+                        CallRingtonePlayer.stopOutgoingRingback()
                         _uiState.value = _uiState.value.copy(
                             isConnected = true,
                             connectionLabel = "Connected"
@@ -483,6 +496,7 @@ class WebRtcCallManager(
                 _uiState.value = _uiState.value.copy(callSession = updated)
                 if (_uiState.value.isCaller && !answerApplied && !updated.answerSdp.isNullOrBlank()) {
                     answerApplied = true
+                    CallRingtonePlayer.stopOutgoingRingback()
                     peerConnection?.setRemoteDescription(
                         simpleSdpObserver(),
                         SessionDescription(SessionDescription.Type.ANSWER, updated.answerSdp)
@@ -543,6 +557,9 @@ class WebRtcCallManager(
     }
 
     fun endCallLocally() {
+        CallRingtonePlayer.stopOutgoingRingback()
+        CallRingtonePlayer.stopIncomingRingtone()
+        IncomingAlertCoordinator.setActiveCallInProgress(false)
         resetInternalState()
         CallForegroundService.stop(context)
         _uiState.value = ActiveCallUiState()
@@ -558,6 +575,7 @@ class WebRtcCallManager(
     }
 
     private fun resetInternalState() {
+        CallRingtonePlayer.stopOutgoingRingback()
         sessionJob?.cancel()
         sessionJob = null
         signalsJob?.cancel()
