@@ -248,24 +248,92 @@ class UserRepository(
         }
     }
 
+    suspend fun searchUsersByUsernameOrEmail(rawQuery: String): Result<List<PublicUser>> {
+        val uid = auth.currentUser?.uid ?: return Result.success(emptyList())
+        val trimmed = rawQuery.trim()
+        if (trimmed.isBlank()) return Result.success(emptyList())
+        return try {
+            val isEmail = trimmed.contains("@") && !trimmed.startsWith("@") &&
+                trimmed.substringAfter("@").contains(".")
+            val results = linkedMapOf<String, PublicUser>()
+            if (isEmail) {
+                val hash = sha256Hex(trimmed)
+                val snap = db.collection("publicUsers")
+                    .whereEqualTo("discoverable", true)
+                    .whereEqualTo("emailHash", hash)
+                    .limit(10)
+                    .get()
+                    .await()
+                snap.toObjects(PublicUser::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .filter { it.userId != uid }
+                    .forEach { results[it.userId] = it }
+            } else {
+                val clean = trimmed.removePrefix("@").trim().lowercase()
+                    .replace(Regex("[^a-z0-9_]"), "")
+                if (clean.length >= 2) {
+                    val endBound = clean + "\uf8ff"
+                    val snap = db.collection("publicUsers")
+                        .whereEqualTo("discoverable", true)
+                        .whereGreaterThanOrEqualTo("username", clean)
+                        .whereLessThanOrEqualTo("username", endBound)
+                        .limit(20)
+                        .get()
+                        .await()
+                    snap.toObjects(PublicUser::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filter { it.userId != uid }
+                        .forEach { results[it.userId] = it }
+                }
+            }
+            Result.success(results.values.toList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Fallback to exact username query if range index is unavailable
+            return try {
+                val clean = trimmed.removePrefix("@").trim().lowercase()
+                    .replace(Regex("[^a-z0-9_]"), "")
+                if (clean.length >= 3) {
+                    val snap = db.collection("publicUsers")
+                        .whereEqualTo("discoverable", true)
+                        .whereEqualTo("username", clean)
+                        .limit(5)
+                        .get()
+                        .await()
+                    val list = snap.toObjects(PublicUser::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filter { it.userId != uid }
+                    Result.success(list)
+                } else {
+                    Result.success(emptyList())
+                }
+            } catch (fallbackErr: Exception) {
+                handleFirestoreError(fallbackErr, OperationType.LIST, "publicUsers")
+                Result.failure(fallbackErr)
+            }
+        }
+    }
+
     suspend fun setOnlineStatus(online: Boolean): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.success(Unit)
         return try {
-            val docRef = db.collection("publicUsers").document(uid)
-            val snap = docRef.get().await()
-            if (snap.exists()) {
-                docRef.update(
+            db.collection("publicUsers").document(uid)
+                .update(
                     mapOf(
                         "online" to online,
                         "lastSeenAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
-            }
+                )
+                .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val fsError = generateSequence<Throwable>(e) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError?.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.UPDATE, "publicUsers/$uid")
             Result.failure(e)
         }

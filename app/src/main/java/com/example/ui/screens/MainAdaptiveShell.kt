@@ -5,7 +5,18 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +92,8 @@ import com.example.data.UiState
 import com.example.notifications.BackgroundPermissionHelper
 import com.example.notifications.IncomingAlertCoordinator
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.OrbitalAnimatedLogo
+import com.example.ui.theme.LocalMessengerColors
 import com.example.ui.viewmodel.ChatDetailViewModel
 import com.example.ui.viewmodel.MainSessionViewModel
 import kotlinx.serialization.Serializable
@@ -347,8 +360,14 @@ fun MainAdaptiveShell(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (!isExpanded && !showCompactChatDetail) {
-                NavigationBar {
+            AnimatedVisibility(
+                visible = !isExpanded && !showCompactChatDetail,
+                enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+                exit = shrinkVertically(tween(200)) + fadeOut(tween(180))
+            ) {
+                NavigationBar(
+                    containerColor = LocalMessengerColors.current.chatHeaderBg
+                ) {
                     MainTab.entries.forEach { tab ->
                         val selected = currentTab == tab
                         NavigationBarItem(
@@ -487,7 +506,21 @@ fun MainAdaptiveShell(
                     }
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (currentTab) {
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        val enterOffset = if (forward) 1 else -1
+                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 14 * enterOffset })
+                            .togetherWith(
+                                fadeOut(tween(180)) +
+                                    slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 14 * enterOffset }
+                            )
+                    },
+                    label = "main_tab_transition"
+                ) { tab ->
+                when (tab) {
                     MainTab.CHATS -> {
                         if (isExpanded) {
                             Row(modifier = Modifier.fillMaxSize()) {
@@ -504,83 +537,122 @@ fun MainAdaptiveShell(
                                 }
                                 VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    if (selectedChatId != null) {
-                                        ChatDetailScreen(
-                                            chatId = selectedChatId!!,
-                                            currentUserId = sessionVm.currentUserId,
-                                            currentUserName = currentProfile?.displayName ?: "MS User",
-                                            wallpaperId = wallpaperId,
-                                            sendReadReceipts = userPrivate?.readReceiptsEnabled ?: true,
-                                            allChats = chats,
-                                            usersById = usersById,
-                                            discoverableUsers = nonBlockedUsers,
-                                            blockedUids = blockedUids,
-                                            viewModel = chatDetailVm,
-                                            showBackButton = false,
-                                            onBack = { sessionVm.selectChat(null) },
-                                            onStartVoiceCall = { c, title, avatar -> startCallForChat(c, title, avatar, false) },
-                                            onStartVideoCall = { c, title, avatar -> startCallForChat(c, title, avatar, true) },
-                                            onBlockToggle = { uid, name, shouldBlock, reason ->
-                                                if (shouldBlock) sessionVm.blockUser(uid, name, reason)
-                                                else sessionVm.unblockUser(uid)
-                                            },
-                                            onReportUser = { uid, reason, details ->
-                                                sessionVm.reportUser(uid, reason, details)
-                                            },
-                                            onOpenContactChat = { pub ->
-                                                sessionVm.startDirectChat(pub) { id -> sessionVm.selectChat(id) }
-                                            },
-                                            onNotifyToast = { sessionVm.showMessage(it) }
-                                        )
-                                    } else {
-                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            EmptyStateView(
-                                                title = "Select a Conversation",
-                                                subtitle = "Pick a chat from the left panel or start a new conversation."
+                                    AnimatedContent(
+                                        targetState = selectedChatId,
+                                        transitionSpec = {
+                                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220)))
+                                                .togetherWith(fadeOut(tween(160)))
+                                        },
+                                        label = "expanded_chat_detail_transition"
+                                    ) { activeChatId ->
+                                        if (activeChatId != null) {
+                                            ChatDetailScreen(
+                                                chatId = activeChatId,
+                                                currentUserId = sessionVm.currentUserId,
+                                                currentUserName = currentProfile?.displayName ?: "MS User",
+                                                wallpaperId = wallpaperId,
+                                                sendReadReceipts = userPrivate?.readReceiptsEnabled ?: true,
+                                                allChats = chats,
+                                                usersById = usersById,
+                                                discoverableUsers = nonBlockedUsers,
+                                                blockedUids = blockedUids,
+                                                viewModel = chatDetailVm,
+                                                showBackButton = false,
+                                                onBack = { sessionVm.selectChat(null) },
+                                                onStartVoiceCall = { c, title, avatar -> startCallForChat(c, title, avatar, false) },
+                                                onStartVideoCall = { c, title, avatar -> startCallForChat(c, title, avatar, true) },
+                                                onBlockToggle = { uid, name, shouldBlock, reason ->
+                                                    if (shouldBlock) sessionVm.blockUser(uid, name, reason)
+                                                    else sessionVm.unblockUser(uid)
+                                                },
+                                                onReportUser = { uid, reason, details ->
+                                                    sessionVm.reportUser(uid, reason, details)
+                                                },
+                                                onOpenContactChat = { pub ->
+                                                    sessionVm.startDirectChat(pub) { id -> sessionVm.selectChat(id) }
+                                                },
+                                                onNotifyToast = { sessionVm.showMessage(it) }
                                             )
+                                        } else {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                OrbitalAnimatedLogo(size = 84.dp)
+                                                Spacer(Modifier.height(12.dp))
+                                                EmptyStateView(
+                                                    title = "Select a Conversation",
+                                                    subtitle = "Pick a chat from the left panel or start a new conversation."
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         } else {
-                            if (selectedChatId != null) {
-                                ChatDetailScreen(
-                                    chatId = selectedChatId!!,
-                                    currentUserId = sessionVm.currentUserId,
-                                    currentUserName = currentProfile?.displayName ?: "MS User",
-                                    wallpaperId = wallpaperId,
-                                    sendReadReceipts = userPrivate?.readReceiptsEnabled ?: true,
-                                    allChats = chats,
-                                    usersById = usersById,
-                                    discoverableUsers = nonBlockedUsers,
-                                    blockedUids = blockedUids,
-                                    viewModel = chatDetailVm,
-                                    showBackButton = true,
-                                    onBack = { sessionVm.selectChat(null) },
-                                    onStartVoiceCall = { c, title, avatar -> startCallForChat(c, title, avatar, false) },
-                                    onStartVideoCall = { c, title, avatar -> startCallForChat(c, title, avatar, true) },
-                                    onBlockToggle = { uid, name, shouldBlock, reason ->
-                                        if (shouldBlock) sessionVm.blockUser(uid, name, reason)
-                                        else sessionVm.unblockUser(uid)
-                                    },
-                                    onReportUser = { uid, reason, details ->
-                                        sessionVm.reportUser(uid, reason, details)
-                                    },
-                                    onOpenContactChat = { pub ->
-                                        sessionVm.startDirectChat(pub) { id -> sessionVm.selectChat(id) }
-                                    },
-                                    onNotifyToast = { sessionVm.showMessage(it) }
-                                )
-                            } else {
-                                ChatsListScreen(
-                                    currentUserId = sessionVm.currentUserId,
-                                    chats = chats,
-                                    usersById = usersById,
-                                    selectedChatId = null,
-                                    onSelectChat = { sessionVm.selectChat(it) },
-                                    onOpenNewChat = { showNewChatDialog = true },
-                                    onToggleChatFlag = { chat, flag -> sessionVm.toggleChatFlag(chat, flag) }
-                                )
+                            AnimatedContent(
+                                targetState = selectedChatId,
+                                transitionSpec = {
+                                    if (targetState != null) {
+                                        // Opening a conversation: WhatsApp-style push from right
+                                        (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                            fadeIn(tween(220)))
+                                            .togetherWith(
+                                                slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 4 } +
+                                                    fadeOut(tween(180))
+                                            )
+                                    } else {
+                                        // Returning to chats list: pop to right
+                                        (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 4 } +
+                                            fadeIn(tween(200)))
+                                            .togetherWith(
+                                                slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } +
+                                                    fadeOut(tween(200))
+                                            )
+                                    }
+                                },
+                                label = "compact_chat_navigation"
+                            ) { activeChatId ->
+                                if (activeChatId != null) {
+                                    ChatDetailScreen(
+                                        chatId = activeChatId,
+                                        currentUserId = sessionVm.currentUserId,
+                                        currentUserName = currentProfile?.displayName ?: "MS User",
+                                        wallpaperId = wallpaperId,
+                                        sendReadReceipts = userPrivate?.readReceiptsEnabled ?: true,
+                                        allChats = chats,
+                                        usersById = usersById,
+                                        discoverableUsers = nonBlockedUsers,
+                                        blockedUids = blockedUids,
+                                        viewModel = chatDetailVm,
+                                        showBackButton = true,
+                                        onBack = { sessionVm.selectChat(null) },
+                                        onStartVoiceCall = { c, title, avatar -> startCallForChat(c, title, avatar, false) },
+                                        onStartVideoCall = { c, title, avatar -> startCallForChat(c, title, avatar, true) },
+                                        onBlockToggle = { uid, name, shouldBlock, reason ->
+                                            if (shouldBlock) sessionVm.blockUser(uid, name, reason)
+                                            else sessionVm.unblockUser(uid)
+                                        },
+                                        onReportUser = { uid, reason, details ->
+                                            sessionVm.reportUser(uid, reason, details)
+                                        },
+                                        onOpenContactChat = { pub ->
+                                            sessionVm.startDirectChat(pub) { id -> sessionVm.selectChat(id) }
+                                        },
+                                        onNotifyToast = { sessionVm.showMessage(it) }
+                                    )
+                                } else {
+                                    ChatsListScreen(
+                                        currentUserId = sessionVm.currentUserId,
+                                        chats = chats,
+                                        usersById = usersById,
+                                        selectedChatId = null,
+                                        onSelectChat = { sessionVm.selectChat(it) },
+                                        onOpenNewChat = { showNewChatDialog = true },
+                                        onToggleChatFlag = { chat, flag -> sessionVm.toggleChatFlag(chat, flag) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -735,6 +807,7 @@ fun MainAdaptiveShell(
                     }
                 }
                 }
+                }
             }
         }
     }
@@ -766,6 +839,9 @@ fun MainAdaptiveShell(
             },
             onSyncDeviceContacts = { deviceList ->
                 sessionVm.syncDeviceContacts(deviceList)
+            },
+            onSearchRemoteUsers = { query ->
+                sessionVm.searchUsers(query)
             }
         )
     }
@@ -773,6 +849,8 @@ fun MainAdaptiveShell(
     if (showCreateGroupDialog) {
         CreateGroupDialog(
             discoverableUsers = nonBlockedUsers,
+            contacts = contacts,
+            blockedUids = blockedUids,
             onDismiss = {
                 showCreateGroupDialog = false
                 createGroupCommunityId = null

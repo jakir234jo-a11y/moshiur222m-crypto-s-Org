@@ -75,6 +75,8 @@ fun ChatMessageBubble(
     message: ChatMessage,
     currentUserId: String,
     isGroup: Boolean,
+    isFirstInCluster: Boolean = true,
+    isLastInCluster: Boolean = true,
     audioPlaybackState: AudioPlaybackState,
     onToggleAudio: (String, String) -> Unit,
     onCycleAudioSpeed: () -> Unit,
@@ -96,16 +98,21 @@ fun ChatMessageBubble(
 
     val bubbleColor = if (isMine) messengerColors.sentBubble else messengerColors.receivedBubble
     val bubbleShape = RoundedCornerShape(
-        topStart = if (isMine) 18.dp else 4.dp,
-        topEnd = if (isMine) 4.dp else 18.dp,
-        bottomStart = 18.dp,
-        bottomEnd = 18.dp
+        topStart = if (!isMine && isFirstInCluster) 3.dp else 14.dp,
+        topEnd = if (isMine && isFirstInCluster) 3.dp else 14.dp,
+        bottomStart = 14.dp,
+        bottomEnd = 14.dp
     )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp),
+            .padding(
+                start = if (isMine) 48.dp else 10.dp,
+                end = if (isMine) 10.dp else 48.dp,
+                top = if (isFirstInCluster) 5.dp else 1.5.dp,
+                bottom = if (isLastInCluster) 3.dp else 1.5.dp
+            ),
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {
         Box {
@@ -144,8 +151,8 @@ fun ChatMessageBubble(
                         onLongClick = { menuOpen = true }
                     )
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    if (isGroup && !isMine) {
+                Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
+                    if (isGroup && !isMine && isFirstInCluster) {
                         Text(
                             text = message.senderName,
                             style = MaterialTheme.typography.labelMedium,
@@ -500,8 +507,13 @@ private fun MessageContentBody(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(message.mediaName ?: "Document", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        val kb = ((message.mediaSizeBytes ?: 0L) / 1024L).coerceAtLeast(1L)
-                        Text("$kb KB • Tap to open", style = MaterialTheme.typography.labelSmall)
+                        val bytes = message.mediaSizeBytes ?: 0L
+                        val sizeLabel = if (bytes >= 1024L * 1024L) {
+                            String.format(java.util.Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
+                        } else {
+                            "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+                        }
+                        Text("$sizeLabel • Tap to open", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

@@ -62,6 +62,10 @@ import com.example.data.Chat
 import com.example.data.ChatMessage
 import com.example.data.PublicUser
 import com.example.ui.components.AvatarCircle
+import com.example.ui.components.formatActiveStatusText
+import com.example.ui.components.isUserTrulyOnline
+import com.example.ui.components.rememberTickerMillis
+import com.example.ui.theme.LocalMessengerColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +87,8 @@ fun ChatInfoSheet(
     onOpenMedia: (String, String?, String?) -> Unit
 ) {
     val context = LocalContext.current
+    val nowMillis = rememberTickerMillis()
+    val messengerColors = LocalMessengerColors.current
     val isGroup = chat.type == "group"
     val isAdmin = currentUserId in chat.adminUids
     val mediaMessages = remember(messages) {
@@ -124,7 +130,14 @@ fun ChatInfoSheet(
                     ) {
                         val title = if (isGroup) chat.title else (peer?.displayName ?: "Contact")
                         val avatar = if (isGroup) chat.avatarUrl else peer?.avatarUrl
-                        AvatarCircle(name = title, avatarUrl = avatar, size = 88.dp, isGroup = isGroup)
+                        val peerOnline = !isGroup && isUserTrulyOnline(peer, nowMillis)
+                        AvatarCircle(
+                            name = title,
+                            avatarUrl = avatar,
+                            size = 88.dp,
+                            isOnline = peerOnline,
+                            isGroup = isGroup
+                        )
                         Spacer(Modifier.height(10.dp))
                         Text(title, style = MaterialTheme.typography.headlineMedium)
                         if (isGroup) {
@@ -143,8 +156,17 @@ fun ChatInfoSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            val activeStatus = formatActiveStatusText(peer, nowMillis)
+                            if (activeStatus.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = activeStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (peerOnline) messengerColors.accentGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (peer.privacyAbout != "nobody") {
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(6.dp))
                                 Text(peer.about, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -411,26 +433,50 @@ fun ChatInfoSheet(
     }
 
     if (showAddMemberDialog) {
-        val candidates = discoverableUsers.filter { it.userId !in chat.participantUids }
+        var memberQuery by remember { mutableStateOf("") }
+        val nonMembers = remember(discoverableUsers, chat.participantUids) {
+            discoverableUsers.filter { it.userId !in chat.participantUids }
+        }
+        val candidates = remember(nonMembers, memberQuery) {
+            filterUsersByUsernameOrGmail(nonMembers, memberQuery, emptySet())
+        }
         AlertDialog(
             onDismissRequest = { showAddMemberDialog = false },
             title = { Text("Add Member") },
             text = {
-                LazyColumn {
-                    items(candidates, key = { it.userId }) { user ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    showAddMemberDialog = false
-                                    onUpdateGroup(null, null, chat.participantUids + user.userId, null, null, null)
+                Column {
+                    OutlinedTextField(
+                        value = memberQuery,
+                        onValueChange = { memberQuery = it },
+                        placeholder = { Text("Search @username or Gmail…") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (candidates.isEmpty()) {
+                        Text(
+                            text = if (memberQuery.isBlank()) "Enter @username or Gmail to find someone to add." else "No matching user found.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.height(220.dp)) {
+                            items(candidates, key = { it.userId }) { user ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showAddMemberDialog = false
+                                            onUpdateGroup(null, null, chat.participantUids + user.userId, null, null, null)
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AvatarCircle(name = user.displayName, avatarUrl = user.avatarUrl, size = 36.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("${user.displayName} (@${user.username})")
                                 }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AvatarCircle(name = user.displayName, avatarUrl = user.avatarUrl, size = 36.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text("${user.displayName} (@${user.username})")
+                            }
                         }
                     }
                 }

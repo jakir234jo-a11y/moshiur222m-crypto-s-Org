@@ -5,11 +5,21 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,8 +60,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -66,14 +79,117 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ChatWallpaperOption
+import com.example.data.PublicUser
 import com.example.ui.theme.LocalMessengerColors
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+@Composable
+fun OrbitalAnimatedLogo(
+    size: Dp = 56.dp,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "MS Messenger Logo"
+) {
+    val scope = rememberCoroutineScope()
+    val infiniteTransition = rememberInfiniteTransition(label = "orbital_logo_flip")
+
+    // Smooth back-and-forth 3D flip ("এপিট ওপিট") with brief front/back pauses
+    val autoFlipAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 4200
+                0f at 0 using FastOutSlowInEasing
+                0f at 700 using FastOutSlowInEasing
+                180f at 1700 using FastOutSlowInEasing
+                180f at 2500 using FastOutSlowInEasing
+                0f at 3500 using FastOutSlowInEasing
+                0f at 4200
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "auto_flip_y"
+    )
+
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+
+    val tapSpin = remember { Animatable(0f) }
+    val totalRotationY = autoFlipAngle + tapSpin.value
+    val normalizedAngle = ((totalRotationY % 360f) + 360f) % 360f
+    val isBackFace = normalizedAngle in 90f..270f
+
+    val ringBrush = remember {
+        Brush.sweepGradient(
+            listOf(
+                Color(0xFF00E5FF),
+                Color(0xFF7C4DFF),
+                Color(0xFFFF2EC4),
+                Color(0xFF00E5FF)
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                scope.launch {
+                    tapSpin.animateTo(
+                        targetValue = tapSpin.value + 360f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 260f)
+                    )
+                }
+            }
+            .graphicsLayer {
+                rotationY = totalRotationY
+                scaleX = pulseScale
+                scaleY = pulseScale
+                cameraDistance = 12f * density
+            }
+            .clip(CircleShape)
+            .background(Color(0xFF010101))
+            .border(
+                width = if (size >= 52.dp) 2.dp else 1.5.dp,
+                brush = ringBrush,
+                shape = CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ms_messenger_logo),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (size >= 52.dp) 2.dp else 1.dp)
+                .clip(CircleShape)
+                .graphicsLayer {
+                    // Keep the back face crisp with a subtle luminous tint shift when flipped
+                    alpha = if (isBackFace) 0.95f else 1f
+                }
+        )
+    }
+}
 
 @Composable
 fun AvatarCircle(
@@ -203,9 +319,9 @@ fun ChatWallpaperBackground(
 
     val (baseStart, baseEnd, dotColor) = when (option) {
         ChatWallpaperOption.EMERALD_DEFAULT -> if (isDark) {
-            Triple(Color(0xFF07110E), Color(0xFF0B141A), Color(0xFF1A3A2E))
+            Triple(Color(0xFF0B141A), Color(0xFF0A1319), Color(0xFF1A2A32))
         } else {
-            Triple(Color(0xFFEBECE7), Color(0xFFE3EFEA), Color(0xFFC5DDD3))
+            Triple(Color(0xFFEFEAE2), Color(0xFFEAE4DA), Color(0xFFD5CCC0))
         }
         ChatWallpaperOption.OBSIDIAN_GRID -> if (isDark) {
             Triple(Color(0xFF000000), Color(0xFF0A0E12), Color(0xFF1B242B))
@@ -233,19 +349,28 @@ fun ChatWallpaperBackground(
         drawRect(
             brush = Brush.verticalGradient(listOf(baseStart, baseEnd))
         )
-        val step = 52.dp.toPx()
-        var x = step / 2f
-        while (x < size.width) {
-            var y = step / 2f
-            while (y < size.height) {
+        val step = 36.dp.toPx()
+        val motifColor = dotColor.copy(alpha = if (isDark) 0.25f else 0.42f)
+        var row = 0
+        var y = step / 2f
+        while (y < size.height) {
+            var x = if (row % 2 == 0) step / 2f else step
+            while (x < size.width) {
                 drawCircle(
-                    color = dotColor.copy(alpha = 0.28f),
-                    radius = 2.dp.toPx(),
+                    color = motifColor,
+                    radius = 1.6.dp.toPx(),
                     center = Offset(x, y)
                 )
-                y += step
+                drawCircle(
+                    color = motifColor.copy(alpha = motifColor.alpha * 0.45f),
+                    radius = 5.5.dp.toPx(),
+                    center = Offset(x + step * 0.45f, y + step * 0.4f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                )
+                x += step * 1.4f
             }
-            x += step
+            y += step * 1.15f
+            row++
         }
     }
 }
@@ -462,20 +587,73 @@ fun MediaViewerDialog(
     }
 }
 
+private const val ONLINE_FRESHNESS_WINDOW_MS = 105_000L
+
+@Composable
+fun rememberTickerMillis(intervalMs: Long = 15_000L): Long {
+    val millis by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(intervalMs)
+            value = System.currentTimeMillis()
+        }
+    }
+    return millis
+}
+
+fun isUserTrulyOnline(user: PublicUser?, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    if (user == null || !user.online || user.privacyLastSeen == "nobody") return false
+    val seenTs = user.lastSeenAt ?: user.updatedAt ?: return false
+    val elapsed = nowMillis - seenTs.toDate().time
+    return elapsed <= ONLINE_FRESHNESS_WINDOW_MS
+}
+
+fun formatActiveStatusText(user: PublicUser?, nowMillis: Long = System.currentTimeMillis()): String {
+    if (user == null) return ""
+    if (user.privacyLastSeen == "nobody") return "MS Messenger"
+    if (isUserTrulyOnline(user, nowMillis)) return "Online"
+    val seenTs = user.lastSeenAt ?: user.updatedAt ?: return "Offline"
+    return "Last seen ${formatLastSeen(seenTs, nowMillis)}"
+}
+
 fun formatTimestamp(ts: Timestamp?): String {
     val date = ts?.toDate() ?: return ""
     val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
     return fmt.format(date)
 }
 
-fun formatLastSeen(ts: Timestamp?): String {
-    val date = ts?.toDate() ?: return "Recently"
-    val diff = System.currentTimeMillis() - date.time
+fun formatLastSeen(ts: Timestamp?, nowMillis: Long = System.currentTimeMillis()): String {
+    val date = ts?.toDate() ?: return "recently"
+    val diff = (nowMillis - date.time).coerceAtLeast(0L)
+    if (diff < 60_000L) return "just now"
+    if (diff < 3_600_000L) {
+        val mins = diff / 60_000L
+        return if (mins == 1L) "1 min ago" else "$mins mins ago"
+    }
+
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val seenCal = Calendar.getInstance().apply { time = date }
+    val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(date)
+
+    val sameYear = nowCal.get(Calendar.YEAR) == seenCal.get(Calendar.YEAR)
+    val dayDiff = nowCal.get(Calendar.DAY_OF_YEAR) - seenCal.get(Calendar.DAY_OF_YEAR)
     return when {
-        diff < 60_000L -> "Just now"
-        diff < 3_600_000L -> "${diff / 60_000L}m ago"
-        diff < 86_400_000L -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(date)
-        else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(date.time))
+        sameYear && dayDiff == 0 -> "today at $timeText"
+        sameYear && dayDiff == 1 -> "yesterday at $timeText"
+        else -> SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(date.time))
+    }
+}
+
+fun formatMessageDateSeparator(ts: Timestamp?, nowMillis: Long = System.currentTimeMillis()): String {
+    val date = ts?.toDate() ?: return "Today"
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val msgCal = Calendar.getInstance().apply { time = date }
+    val sameYear = nowCal.get(Calendar.YEAR) == msgCal.get(Calendar.YEAR)
+    val dayDiff = nowCal.get(Calendar.DAY_OF_YEAR) - msgCal.get(Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "Today"
+        sameYear && dayDiff == 1 -> "Yesterday"
+        sameYear -> SimpleDateFormat("MMMM d", Locale.getDefault()).format(date)
+        else -> SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(date)
     }
 }
 

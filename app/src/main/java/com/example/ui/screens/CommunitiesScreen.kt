@@ -443,7 +443,18 @@ private fun CreateCommunityDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var memberQuery by remember { mutableStateOf("") }
     var selectedUids by remember { mutableStateOf(setOf<String>()) }
+
+    val candidates = remember(discoverableUsers, memberQuery, selectedUids) {
+        if (memberQuery.isBlank()) {
+            discoverableUsers.filter { it.userId in selectedUids }
+        } else {
+            val searched = filterUsersByUsernameOrGmail(discoverableUsers, memberQuery, emptySet())
+            val selected = discoverableUsers.filter { it.userId in selectedUids }
+            (searched + selected).distinctBy { it.userId }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -488,28 +499,44 @@ private fun CreateCommunityDialog(
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = memberQuery,
+                    onValueChange = { memberQuery = it },
+                    placeholder = { Text("Search @username or Gmail to add members…") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
                 Text("Initial Members (${selectedUids.size})", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(discoverableUsers, key = { it.userId }) { user ->
-                        val checked = user.userId in selectedUids
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selectedUids = if (checked) selectedUids - user.userId else selectedUids + user.userId
+                if (candidates.isEmpty()) {
+                    Text(
+                        text = if (memberQuery.isBlank()) "Search @username or Gmail above to add members." else "No matching user found.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(candidates, key = { it.userId }) { user ->
+                            val checked = user.userId in selectedUids
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedUids = if (checked) selectedUids - user.userId else selectedUids + user.userId
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AvatarCircle(name = user.displayName, avatarUrl = user.avatarUrl, size = 40.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(user.displayName, style = MaterialTheme.typography.bodyLarge)
+                                    Text("@${user.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AvatarCircle(name = user.displayName, avatarUrl = user.avatarUrl, size = 40.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(user.displayName, style = MaterialTheme.typography.bodyLarge)
-                                Text("@${user.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Checkbox(checked = checked, onCheckedChange = null)
                             }
-                            Checkbox(checked = checked, onCheckedChange = null)
                         }
                     }
                 }

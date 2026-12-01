@@ -4,6 +4,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +50,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +71,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.onGoogleSignInClicked
 import com.example.ui.components.AvatarCircle
+import com.example.ui.components.OrbitalAnimatedLogo
 
 @Composable
 fun AuthScreen(
@@ -75,6 +83,8 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -87,6 +97,11 @@ fun AuthScreen(
                 .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 12 }
+            ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 460.dp)
@@ -127,20 +142,7 @@ fun AuthScreen(
                                 .padding(20.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ChatBubble,
-                                        contentDescription = "MS Messenger Logo",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
+                            OrbitalAnimatedLogo(size = 58.dp)
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(
@@ -252,6 +254,7 @@ fun AuthScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+            }
             }
         }
     }
@@ -480,18 +483,21 @@ fun AppLockScreen(
             modifier = Modifier.widthIn(max = 320.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(64.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Filled.Lock,
-                        contentDescription = "App Locked",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(30.dp)
-                    )
+            Box(contentAlignment = Alignment.BottomEnd) {
+                OrbitalAnimatedLogo(size = 76.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = "App Locked",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -507,14 +513,17 @@ fun AppLockScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 repeat(4) { idx ->
                     val filled = idx < pin.length
+                    val dotColor by animateColorAsState(
+                        targetValue = if (filled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outline,
+                        animationSpec = tween(180),
+                        label = "pin_dot_color"
+                    )
                     Box(
                         modifier = Modifier
                             .size(16.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (filled) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outline
-                            )
+                            .background(dotColor)
                     )
                 }
             }

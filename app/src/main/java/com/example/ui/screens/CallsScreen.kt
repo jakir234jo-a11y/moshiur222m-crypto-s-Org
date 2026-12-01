@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.OutlinedTextField
 import com.example.call.ActiveCallUiState
 import com.example.data.CallSession
 import com.example.data.Chat
@@ -74,6 +76,8 @@ import com.example.ui.components.AvatarCircle
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatLastSeen
+import com.example.ui.components.isUserTrulyOnline
+import com.example.ui.components.rememberTickerMillis
 import com.example.ui.theme.LocalMessengerColors
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon
@@ -92,20 +96,23 @@ fun CallsScreen(
     onStartGroupCall: (chat: Chat, isVideo: Boolean) -> Unit,
     onCallbackSession: (session: CallSession) -> Unit
 ) {
+    val nowMillis = rememberTickerMillis()
     var showNewCallDialog by remember { mutableStateOf(false) }
+    var callSearchQuery by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Calls", style = MaterialTheme.typography.titleLarge) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = LocalMessengerColors.current.chatHeaderBg)
             )
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showNewCallDialog = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(16.dp),
+                containerColor = LocalMessengerColors.current.accentGreen,
+                contentColor = Color.White,
                 modifier = Modifier.testTag("new_call_fab")
             ) {
                 Icon(Icons.Filled.AddIcCall, contentDescription = "Start new call")
@@ -136,6 +143,7 @@ fun CallsScreen(
                         call = call,
                         currentUserId = currentUserId,
                         usersById = usersById,
+                        nowMillis = nowMillis,
                         onCallback = { onCallbackSession(call) }
                     )
                     HorizontalDivider(
@@ -149,84 +157,135 @@ fun CallsScreen(
 
     if (showNewCallDialog) {
         val groupChats = remember(chats) { chats.filter { it.type == "group" } }
+        val knownDirectUids = remember(chats, currentUserId) {
+            chats.filter { it.type == "direct" }
+                .flatMap { it.participantUids }
+                .filter { it != currentUserId }
+                .toSet()
+        }
+        val visibleCallUsers = remember(discoverableUsers, knownDirectUids, callSearchQuery) {
+            if (callSearchQuery.isBlank()) {
+                discoverableUsers.filter { it.userId in knownDirectUids }
+            } else {
+                filterUsersByUsernameOrGmail(discoverableUsers, callSearchQuery, emptySet())
+            }
+        }
         AlertDialog(
-            onDismissRequest = { showNewCallDialog = false },
-            title = { Text("Start WebRTC Call") },
+            onDismissRequest = {
+                showNewCallDialog = false
+                callSearchQuery = ""
+            },
+            title = { Text("Start Voice or Video Call") },
             text = {
-                LazyColumn(modifier = Modifier.height(340.dp)) {
-                    if (groupChats.isNotEmpty()) {
+                Column {
+                    OutlinedTextField(
+                        value = callSearchQuery,
+                        onValueChange = { callSearchQuery = it },
+                        placeholder = { Text("Search @username or Gmail…") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.height(300.dp)) {
+                        if (groupChats.isNotEmpty() && callSearchQuery.isBlank()) {
+                            item {
+                                Text(
+                                    "Group Calls",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                            }
+                            items(groupChats, key = { "g_${it.id}" }) { grp ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AvatarCircle(name = grp.title, avatarUrl = grp.avatarUrl, size = 40.dp, isGroup = true)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(grp.title, modifier = Modifier.weight(1f))
+                                    IconButton(onClick = {
+                                        showNewCallDialog = false
+                                        callSearchQuery = ""
+                                        onStartGroupCall(grp, false)
+                                    }) {
+                                        Icon(Icons.Filled.Call, contentDescription = "Group voice call", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    IconButton(onClick = {
+                                        showNewCallDialog = false
+                                        callSearchQuery = ""
+                                        onStartGroupCall(grp, true)
+                                    }) {
+                                        Icon(Icons.Filled.Videocam, contentDescription = "Group video call", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
                         item {
                             Text(
-                                "Group Calls",
+                                if (callSearchQuery.isBlank()) "Recent Contacts" else "Search Results",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(vertical = 6.dp)
                             )
                         }
-                        items(groupChats, key = { "g_${it.id}" }) { grp ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarCircle(name = grp.title, avatarUrl = grp.avatarUrl, size = 40.dp, isGroup = true)
-                                Spacer(Modifier.width(10.dp))
-                                Text(grp.title, modifier = Modifier.weight(1f))
-                                IconButton(onClick = {
-                                    showNewCallDialog = false
-                                    onStartGroupCall(grp, false)
-                                }) {
-                                    Icon(Icons.Filled.Call, contentDescription = "Group voice call", tint = MaterialTheme.colorScheme.primary)
+                        if (visibleCallUsers.isEmpty()) {
+                            item {
+                                Text(
+                                    text = if (callSearchQuery.isBlank()) "Search @username or Gmail above to call someone." else "No matching user found.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
+                        } else {
+                            items(visibleCallUsers, key = { "u_${it.userId}" }) { user ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AvatarCircle(
+                                        name = user.displayName,
+                                        avatarUrl = user.avatarUrl,
+                                        size = 40.dp,
+                                        isOnline = isUserTrulyOnline(user, nowMillis)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(user.displayName, style = MaterialTheme.typography.bodyLarge)
+                                        Text("@${user.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(onClick = {
+                                        showNewCallDialog = false
+                                        callSearchQuery = ""
+                                        onStartUserCall(user, false)
+                                    }) {
+                                        Icon(Icons.Filled.Call, contentDescription = "Voice call ${user.displayName}", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    IconButton(onClick = {
+                                        showNewCallDialog = false
+                                        callSearchQuery = ""
+                                        onStartUserCall(user, true)
+                                    }) {
+                                        Icon(Icons.Filled.Videocam, contentDescription = "Video call ${user.displayName}", tint = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
-                                IconButton(onClick = {
-                                    showNewCallDialog = false
-                                    onStartGroupCall(grp, true)
-                                }) {
-                                    Icon(Icons.Filled.Videocam, contentDescription = "Group video call", tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Text(
-                            "Contacts",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
-                    }
-                    items(discoverableUsers, key = { "u_${it.userId}" }) { user ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AvatarCircle(name = user.displayName, avatarUrl = user.avatarUrl, size = 40.dp, isOnline = user.online)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(user.displayName, style = MaterialTheme.typography.bodyLarge)
-                                Text("@${user.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = {
-                                showNewCallDialog = false
-                                onStartUserCall(user, false)
-                            }) {
-                                Icon(Icons.Filled.Call, contentDescription = "Voice call ${user.displayName}", tint = MaterialTheme.colorScheme.primary)
-                            }
-                            IconButton(onClick = {
-                                showNewCallDialog = false
-                                onStartUserCall(user, true)
-                            }) {
-                                Icon(Icons.Filled.Videocam, contentDescription = "Video call ${user.displayName}", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showNewCallDialog = false }) { Text("Close") }
+                TextButton(onClick = {
+                    showNewCallDialog = false
+                    callSearchQuery = ""
+                }) { Text("Close") }
             }
         )
     }
@@ -237,6 +296,7 @@ private fun CallHistoryRow(
     call: CallSession,
     currentUserId: String,
     usersById: Map<String, PublicUser>,
+    nowMillis: Long,
     onCallback: () -> Unit
 ) {
     val messengerColors = LocalMessengerColors.current
@@ -261,7 +321,7 @@ private fun CallHistoryRow(
         if (call.durationSeconds > 0L) {
             append(" • ${formatDuration(call.durationSeconds)}")
         }
-        append(" • ${formatLastSeen(call.createdAt)}")
+        append(" • ${formatLastSeen(call.createdAt, nowMillis)}")
     }
 
     Row(

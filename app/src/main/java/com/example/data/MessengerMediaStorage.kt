@@ -21,7 +21,7 @@ data class UploadedMediaResult(
 
 object MessengerMediaStorage {
     private const val TAG = "MediaStorage"
-    const val MAX_FILE_SIZE_BYTES = 25L * 1024L * 1024L
+    const val MAX_FILE_SIZE_BYTES = 100L * 1024L * 1024L
 
     fun queryUriMetadata(context: Context, uri: Uri): Triple<String, String, Long> {
         val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
@@ -32,7 +32,15 @@ object MessengerMediaStorage {
             val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
             if (cursor.moveToFirst()) {
                 if (nameIdx >= 0) name = cursor.getString(nameIdx) ?: name
-                if (sizeIdx >= 0) size = cursor.getLong(sizeIdx)
+                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+            }
+        }
+        if (size <= 0L) {
+            try {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                    if (afd.length > 0L) size = afd.length
+                }
+            } catch (_: Exception) {
             }
         }
         return Triple(name, mime, size)
@@ -47,7 +55,7 @@ object MessengerMediaStorage {
         return try {
             val (fileName, mimeType, sizeBytes) = queryUriMetadata(context, uri)
             if (sizeBytes > MAX_FILE_SIZE_BYTES) {
-                return Result.failure(IllegalArgumentException("File exceeds 25 MB limit"))
+                return Result.failure(IllegalArgumentException("File exceeds 100 MB limit"))
             }
 
             // Try Firebase Storage first if configured/enabled in Firebase Console
@@ -102,6 +110,9 @@ object MessengerMediaStorage {
         onProgress: (Float) -> Unit = {}
     ): Result<UploadedMediaResult> {
         return try {
+            if (file.length() > MAX_FILE_SIZE_BYTES) {
+                return Result.failure(IllegalArgumentException("Voice file exceeds 100 MB limit"))
+            }
             val uri = Uri.fromFile(file)
             val storageUrl = tryUploadToFirebaseStorage(storageFolder, file.name, uri, onProgress)
             if (storageUrl != null) {

@@ -5,6 +5,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -52,6 +61,7 @@ import com.example.data.signOutUser
 import com.example.notifications.BackgroundMessagingService
 import com.example.notifications.IncomingAlertCoordinator
 import com.example.notifications.NotificationHelper
+import com.example.ui.components.OrbitalAnimatedLogo
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.MainAdaptiveShell
@@ -100,10 +110,19 @@ class MainActivity : ComponentActivity() {
                         BackgroundMessagingService.stop(applicationContext)
                     }
                 }
-                if (user == null) {
+                AnimatedContent(
+                    targetState = user?.uid,
+                    transitionSpec = {
+                        (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.96f, animationSpec = tween(280, easing = FastOutSlowInEasing)))
+                            .togetherWith(fadeOut(tween(200)))
+                    },
+                    label = "root_auth_transition"
+                ) { activeUid ->
+                if (activeUid == null || user == null) {
                     AuthScreen(onAuthSuccess = {})
                 } else {
-                    val windowSizeClass = calculateWindowSizeClass(this)
+                    val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
                     val uid = user.uid
                     var retryKey by remember(uid) { mutableIntStateOf(0) }
                     key(uid, retryKey) {
@@ -184,13 +203,51 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        when (val profileRes = publicProfileState) {
-                            is UiState.Loading -> {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
+                        val screenPhase = when (publicProfileState) {
+                            is UiState.Loading -> "loading"
+                            is UiState.Error -> "error"
+                            is UiState.Success -> {
+                                val prof = (publicProfileState as UiState.Success).data
+                                when {
+                                    prof == null -> "setup"
+                                    appLockEnabled && !appUnlocked -> "locked"
+                                    else -> "main"
                                 }
                             }
-                            is UiState.Error -> {
+                        }
+
+                        AnimatedContent(
+                            targetState = screenPhase,
+                            transitionSpec = {
+                                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.97f, animationSpec = tween(260, easing = FastOutSlowInEasing)))
+                                    .togetherWith(fadeOut(tween(180)))
+                            },
+                            label = "session_phase_transition"
+                        ) { phase ->
+                        when (phase) {
+                            "loading" -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    OrbitalAnimatedLogo(size = 96.dp)
+                                    Spacer(Modifier.height(18.dp))
+                                    Text(
+                                        text = "MS Messenger",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(26.dp),
+                                        strokeWidth = 2.5.dp
+                                    )
+                                }
+                            }
+                            "error" -> {
+                                val errorMsg = (publicProfileState as? UiState.Error)?.message ?: "Unknown error"
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -198,6 +255,8 @@ class MainActivity : ComponentActivity() {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
+                                    OrbitalAnimatedLogo(size = 72.dp)
+                                    Spacer(Modifier.height(16.dp))
                                     Text(
                                         text = "Unable to load your profile",
                                         style = MaterialTheme.typography.titleLarge,
@@ -205,7 +264,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        text = profileRes.message,
+                                        text = errorMsg,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -227,50 +286,51 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            is UiState.Success -> {
-                                val profile = profileRes.data
-                                if (profile == null) {
-                                    ProfileSetupScreen(
-                                        initialDisplayName = user.displayName.orEmpty(),
-                                        initialEmail = user.email.orEmpty(),
-                                        initialPhotoUrl = user.photoUrl?.toString(),
-                                        isBusy = isBusy,
-                                        onSaveProfile = { username, displayName, about, uri ->
-                                            sessionVm.saveProfile(
-                                                context = this@MainActivity,
-                                                username = username,
-                                                displayName = displayName,
-                                                about = about,
-                                                avatarUri = uri,
-                                                existingAvatarUrl = user.photoUrl?.toString()
-                                            )
-                                        }
-                                    )
-                                } else if (appLockEnabled && !appUnlocked) {
-                                    AppLockScreen(onVerifyPin = { pin -> sessionVm.unlockWithPin(pin) })
-                                } else {
-                                    val invite by pendingInviteCode
-                                    MainAdaptiveShell(
-                                        windowWidthSizeClass = windowSizeClass.widthSizeClass,
-                                        sessionVm = sessionVm,
-                                        chatDetailVm = chatDetailVm,
-                                        callManager = callManager,
-                                        prefs = prefs,
-                                        initialInviteCode = invite,
-                                        onInviteConsumed = { pendingInviteCode.value = null },
-                                        onLogout = {
-                                            callManager.endCallLocally()
-                                            signOutUser(
-                                                credentialManager = credentialManager,
-                                                scope = scope,
-                                                beforeSignOut = { userRepo.setOnlineStatus(false) }
-                                            )
-                                        }
-                                    )
-                                }
+                            "setup" -> {
+                                ProfileSetupScreen(
+                                    initialDisplayName = user.displayName.orEmpty(),
+                                    initialEmail = user.email.orEmpty(),
+                                    initialPhotoUrl = user.photoUrl?.toString(),
+                                    isBusy = isBusy,
+                                    onSaveProfile = { username, displayName, about, uri ->
+                                        sessionVm.saveProfile(
+                                            context = this@MainActivity,
+                                            username = username,
+                                            displayName = displayName,
+                                            about = about,
+                                            avatarUri = uri,
+                                            existingAvatarUrl = user.photoUrl?.toString()
+                                        )
+                                    }
+                                )
+                            }
+                            "locked" -> {
+                                AppLockScreen(onVerifyPin = { pin -> sessionVm.unlockWithPin(pin) })
+                            }
+                            else -> {
+                                val invite by pendingInviteCode
+                                MainAdaptiveShell(
+                                    windowWidthSizeClass = windowSizeClass.widthSizeClass,
+                                    sessionVm = sessionVm,
+                                    chatDetailVm = chatDetailVm,
+                                    callManager = callManager,
+                                    prefs = prefs,
+                                    initialInviteCode = invite,
+                                    onInviteConsumed = { pendingInviteCode.value = null },
+                                    onLogout = {
+                                        callManager.endCallLocally()
+                                        signOutUser(
+                                            credentialManager = credentialManager,
+                                            scope = scope,
+                                            beforeSignOut = { userRepo.setOnlineStatus(false) }
+                                        )
+                                    }
+                                )
                             }
                         }
+                        }
                     }
+                }
                 }
             }
         }

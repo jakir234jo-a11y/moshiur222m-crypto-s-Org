@@ -26,6 +26,13 @@ import com.example.notifications.BackgroundPermissionHelper
 import com.example.notifications.IncomingAlertCoordinator
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +42,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainSessionViewModel(
     val currentUserId: String,
@@ -128,10 +136,51 @@ class MainSessionViewModel(
         if (!required) _appUnlocked.value = true
     }
 
+    private val presenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var presenceHeartbeatJob: Job? = null
+    @Volatile
+    private var isForegroundPresence = false
+
     fun setOnlinePresence(online: Boolean) {
-        viewModelScope.launch {
-            userRepo.setOnlineStatus(online)
+        if (online) {
+            isForegroundPresence = true
+            presenceHeartbeatJob?.cancel()
+            presenceHeartbeatJob = viewModelScope.launch {
+                while (isForegroundPresence) {
+                    userRepo.setOnlineStatus(true)
+                    delay(40_000L)
+                }
+            }
+        } else {
+            isForegroundPresence = false
+            presenceHeartbeatJob?.cancel()
+            presenceHeartbeatJob = null
+            presenceScope.launch {
+                withContext(NonCancellable) {
+                    userRepo.setOnlineStatus(false)
+                }
+            }
         }
+    }
+
+    suspend fun searchUsers(query: String): List<PublicUser> =
+        userRepo.searchUsersByUsernameOrEmail(query).getOrDefault(emptyList())
+
+    override fun onCleared() {
+        presenceHeartbeatJob?.cancel()
+        if (isForegroundPresence) {
+            isForegroundPresence = false
+            presenceScope.launch {
+                withContext(NonCancellable) {
+                    userRepo.setOnlineStatus(false)
+                }
+            }.invokeOnCompletion {
+                presenceScope.cancel()
+            }
+        } else {
+            presenceScope.cancel()
+        }
+        super.onCleared()
     }
 
     fun syncFcmToken(token: String) {

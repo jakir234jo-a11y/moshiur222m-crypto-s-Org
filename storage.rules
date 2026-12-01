@@ -22,20 +22,20 @@ service firebase.storage {
                       request.resource.contentType.matches('image/.*');
     }
 
-    // Chat media (photos, videos, voice messages, audio, documents) up to 25 MB
+    // Chat media (photos, videos, voice messages, audio, documents) up to 100 MB
     match /chats/{chatId}/{senderId}/{fileName} {
       allow read: if isSignedIn();
       allow write: if isSignedIn() &&
                       request.auth.uid == senderId &&
-                      isValidMediaSize(25 * 1024 * 1024);
+                      isValidMediaSize(100 * 1024 * 1024);
     }
 
-    // 24-hour status media (images/videos) up to 20 MB
+    // 24-hour status media (images/videos) up to 100 MB
     match /statuses/{userId}/{fileName} {
       allow read: if isSignedIn();
       allow write: if isSignedIn() &&
                       request.auth.uid == userId &&
-                      isValidMediaSize(20 * 1024 * 1024) &&
+                      isValidMediaSize(100 * 1024 * 1024) &&
                       (request.resource.contentType.matches('image/.*') ||
                        request.resource.contentType.matches('video/.*'));
     }
