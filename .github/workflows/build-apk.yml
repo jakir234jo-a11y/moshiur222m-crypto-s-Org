@@ -142,9 +142,8 @@ jobs:
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
           fi
           if [ ! -s debug.keystore ]; then
-            echo "::warning::debug.keystore.base64 and DEBUG_KEYSTORE_BASE64 secret are missing. Generating a temporary debug keystore (Google Sign-In SHA-1 will not match Firebase unless DEBUG_KEYSTORE_BASE64 is added to GitHub Secrets)."
-            rm -f debug.keystore
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "::error::Missing debug.keystore.base64 / DEBUG_KEYSTORE_BASE64 secret! Google Sign-In will fail on Android unless you add the contents of debug.keystore.base64 as a GitHub Repository Secret named DEBUG_KEYSTORE_BASE64 (Settings -> Secrets and variables -> Actions)."
+            exit 1
           fi
 
       - name: Build Debug APK
